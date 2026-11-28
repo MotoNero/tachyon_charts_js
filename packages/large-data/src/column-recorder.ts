@@ -196,6 +196,11 @@ export class ColumnRecorder extends WorkerColumn {
     return into;
   }
 
+  /** Whether the recording was closed, so that a feed stops appending. */
+  get isClosed(): boolean {
+    return this.closed !== undefined;
+  }
+
   /** Writes the number of values into the last file and closes all; the files stay on the disk. */
   close(): Promise<void> {
     this.closed ??= new Promise<void>((resolve) => {

@@ -111,9 +111,52 @@ if (!complete) {
 return LargeColumn.open({ opfs: path });`,
 };
 
+// RecordingSample of the .NET version: values as the clock goes into a ring of files in OPFS, a slow wave with noise
+// and a peak each second; the oldest file leaves as a new one comes. Ten million values per second, as there.
+const recording: SampleInfo = {
+  id: 'recording',
+  name: 'A recording of 10 million values per second into a ring of files',
+  shape: 'largeFile',
+  defaultCount: 17 * (1 << 26),
+  minimumCount: 2 * (1 << 26),
+  maximumCount: 31 * (1 << 26),
+  isAsync: true,
+  returns: 'ColumnRecorder',
+  uses: [`${large}#ColumnRecorder`],
+  body: `const recorder = await ColumnRecorder.start({
+  folder: 'tachyon-samples',
+  name: 'recording',
+  fileValues: 1 << 26,
+  maxFiles: Math.max(2, Math.floor(count / (1 << 26))),
+  xStep: 1e-7,
+});
+// Chunks as the clock goes, until the recording is closed.
+const chunk = new Float32Array(1_000_000);
+const started = performance.now();
+const feed = () => {
+  if (recorder.isClosed) {
+    return;
+  }
+  const due = Math.floor(((performance.now() - started) / 1000) * 10e6);
+  while (recorder.recorded < due) {
+    const first = recorder.recorded;
+    const size = Math.min(chunk.length, due - first);
+    for (let i = 0; i < size; i++) {
+      const index = first + i;
+      const peak = index % 10_000_000 < 200 ? 2 : 0;
+      chunk[i] = Math.sin(index / 3e6) + 0.3 * Math.sin(index / 997) + ((index * 0.618) % 1) * 0.1 + peak;
+    }
+    recorder.append(chunk.subarray(0, size));
+  }
+  requestAnimationFrame(feed);
+};
+requestAnimationFrame(feed);
+return recorder;`,
+};
+
 /** The types of data larger than memory, from files. */
 export const largeModule: ChartModule = {
   types: [fileLine],
-  samples: [largeFile],
+  samples: [largeFile, recording],
   load: async () => ({ [large]: { ...(await import('@tachyon-charts/large-data')) } }),
 };

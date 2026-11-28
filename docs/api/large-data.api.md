@@ -264,6 +264,7 @@ export class ColumnRecorder extends WorkerColumn {
     static readonly defaultFileValues: number;
     dispose(): void;
     get fileCount(): number;
+    get isClosed(): boolean;
     get isComplete(): boolean;
     protected get offset(): number;
     get progress(): number;
