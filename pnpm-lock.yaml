@@ -75,6 +75,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/element
 
+  examples/node-export:
+    dependencies:
+      '@tachyon-charts/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@tachyon-charts/node':
+        specifier: workspace:*
+        version: link:../../packages/node
+
   examples/showroom:
     dependencies:
       '@tachyon-charts/3d':
@@ -187,6 +196,15 @@ importers:
       '@tachyon-charts/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/node:
+    dependencies:
+      '@tachyon-charts/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tachyon-charts/render-canvas':
+        specifier: workspace:*
+        version: link:../render-canvas
 
   packages/render-canvas:
     dependencies:

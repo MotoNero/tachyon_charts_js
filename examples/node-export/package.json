@@ -1,0 +1,12 @@
+{
+  "name": "@tachyon-charts/example-node-export",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types src/export.ts"
+  },
+  "dependencies": {
+    "@tachyon-charts/core": "workspace:*",
+    "@tachyon-charts/node": "workspace:*"
+  }
+}

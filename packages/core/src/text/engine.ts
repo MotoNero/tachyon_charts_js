@@ -284,6 +284,11 @@ export class TextEngine {
     if (!this.asked.has(key)) {
       this.asked.add(key);
       this.onMissingFont?.(family, bold, italic);
+      // A listener that has the font at hand, as in Node.js, adds it at once.
+      const arrived = this.files.get(key);
+      if (arrived) {
+        return new FontFace(arrived, 0);
+      }
     }
     if (italic) {
       const upright = this.files.get(TextEngine.key(family, bold, false));

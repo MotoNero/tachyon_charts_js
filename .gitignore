@@ -28,3 +28,6 @@ spikes/*/build/
 .scannerwork/
 temp/
 demo/
+# The files the example of the export in Node.js writes.
+examples/node-export/chart.png
+examples/node-export/chart.svg
