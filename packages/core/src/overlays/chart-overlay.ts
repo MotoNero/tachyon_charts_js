@@ -212,7 +212,11 @@ export class OverlayCanvas {
   pointOf(xAxis: Axis, yAxis: Axis, x: number, y: number): Point | undefined {
     const along = this.positionOf(xAxis, x);
     const across = this.positionOf(yAxis, y);
-    return along === undefined || across === undefined ? undefined : { x: f(along), y: f(across) };
+    if (along === undefined || across === undefined) {
+      return undefined;
+    }
+    // With the X axis down, the X value lies along the height.
+    return xAxis.isHorizontal ? { x: f(along), y: f(across) } : { x: f(across), y: f(along) };
   }
 
   /** The value of an axis at a position along it. */

@@ -1,6 +1,7 @@
 // The code of a chart from its description, and the chart itself by running that code, as CodeGenerator and
 // SpecChartBuilder of the .NET version in one: the preview and the code cannot differ.
 import * as core from '@tachyon-charts/core';
+import * as icons from '@tachyon-charts/icons';
 import { ChartBuilder } from '@tachyon-charts/core';
 import { axesOf, type ChartCatalog, type SampleInfo } from './catalog';
 import { CodeWriter, identifier, num, str, type CodeLanguage } from './code';
@@ -19,7 +20,10 @@ export class ChartSpecProblem extends Error {
 }
 
 /** The packages the code of a chart may import, by name; modules add theirs. */
-export const codePackages: Record<string, Record<string, unknown>> = { '@tachyon-charts/core': core };
+export const codePackages: Record<string, Record<string, unknown>> = {
+  '@tachyon-charts/core': core,
+  '@tachyon-charts/icons': icons,
+};
 
 /** A name of the .NET version, such as NameAndPercent, as the JS version spells it, nameAndPercent. */
 export function camel(name: string): string {
@@ -297,6 +301,9 @@ function chartParts(
   } else if (spec.theme !== undefined) {
     const find = writer.use('findBuiltInTheme');
     lines.push(`c.theme(${writer.as(`${find}(${str(themeId(spec.theme))})`, writer.useType('ThemeDocument'))});`);
+  }
+  if (spec.xDown) {
+    lines.push('c.xDown();');
   }
   if (spec.titleFont !== undefined) {
     lines.push(`c.titleFont(${fontCode(spec.titleFont)});`);

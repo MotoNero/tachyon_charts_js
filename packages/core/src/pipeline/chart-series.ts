@@ -24,6 +24,11 @@ export class SeriesFrame {
     readonly glowRadius = 0,
     /** The strength of that glow, 0..1. */
     readonly glowIntensity = 0,
+    /**
+     * With the X axis down: the sum of the quarter turn. The series then draws upright in `bounds`, and the chart
+     * turns the picture; see {@link CommandList.setQuarterTurn}.
+     */
+    readonly quarterTurn?: number,
   ) {}
 }
 
@@ -33,6 +38,11 @@ export class SeriesFrame {
  * and {@link ChartSeries.draw} (commands in the series pass).
  */
 export abstract class ChartSeries {
+  /** @internal Whether the series turns with a chart whose X axis runs down; a pie keeps upright. */
+  turnsWithChart(): boolean {
+    return true;
+  }
+
   private visible = true;
   private standsOut = false;
   private lastValueShown = false;

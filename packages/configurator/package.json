@@ -20,6 +20,7 @@
     "@tachyon-charts/large-data": "workspace:*",
     "@tachyon-charts/3d": "workspace:*",
     "@tachyon-charts/geo": "workspace:*",
+    "@tachyon-charts/icons": "workspace:*",
     "@tachyon-charts/medical": "workspace:*"
   }
 }

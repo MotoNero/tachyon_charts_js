@@ -31,6 +31,12 @@ const german: Readonly<Record<string, string>> = {
   Refining: 'Wird verfeinert',
   'Loading data': 'Daten werden geladen',
   'Time in s': 'Zeit in s',
+  'Symbols at annotations': 'Symbole an Annotationen',
+  'Too hot': 'Zu heiß',
+  'Power on': 'Strom an',
+  'Service due': 'Wartung fällig',
+  'The symbol font loads when the chart first draws a symbol | Drag a line: move it':
+    'Die Symbolschrift lädt, wenn das Diagramm zuerst ein Symbol zeichnet | Linie ziehen: verschieben',
   Fonts: 'Schriften',
   'Fonts: Roboto Slab, bold and italic': 'Schriften: Roboto Slab, fett und kursiv',
   'Bold label': 'Fette Beschriftung',

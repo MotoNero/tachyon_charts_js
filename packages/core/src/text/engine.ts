@@ -112,6 +112,13 @@ class FontFace {
 }
 
 /**
+ * Where fonts of further families and cuts come from, by `family|cut` in lower case with `b` for bold and `i` for
+ * italic; packages of fonts, such as the symbols, enter theirs here, and the chart element loads them when a chart
+ * first asks for them.
+ */
+export const fontSources: Record<string, string> = {};
+
+/**
  * Measures and lays out text and keeps the distance field atlas of its glyphs. Fonts are given as the bytes of their
  * TrueType files; the default font is the one the engine is made with.
  */

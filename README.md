@@ -1142,6 +1142,19 @@ builder.titleFont({ family: 'Roboto Slab', bold: true }).axisFont({ italic: true
 TachyonChartElement.fontFaces['my font|'] = '/fonts/MyFont-Regular.ttf';
 ```
 
+## Symbols at annotations
+
+![Three annotations with a thermostat, a bolt and a wrench before their labels](docs/images/annotation-symbols.png)
+
+`@tachyon-charts/icons` brings the Material Symbols (Apache License 2.0): `MaterialSymbols.symbol(name, size)` puts one
+before the text of a label. The font of about 10 MB loads only when a chart first draws a symbol.
+
+```ts
+import { MaterialSymbols } from '@tachyon-charts/icons';
+
+annotation.appearance = { labelSymbol: MaterialSymbols.symbol('thermostat') };
+```
+
 ## Themes
 
 ![The theme preview in the light theme: a line and markers with titled axes](docs/images/theme-light.png)
@@ -1205,6 +1218,7 @@ element.chart = applyChartSpec(spec, catalog, new ChartBuilder());
 | `@tachyon-charts/large-data` | Column files, pyramids, OPFS, HTTP range requests, workers |
 | `@tachyon-charts/3d` | 3D charts |
 | `@tachyon-charts/geo` | Maps: countries of the world, projections, shapefiles, tiles |
+| `@tachyon-charts/icons` | The Material Symbols as signs at labels, the font loaded on demand |
 | `@tachyon-charts/medical` | Medical images: window and level, slices of volumes, measuring in millimetres |
 | `@tachyon-charts/configurator` | The configurator as a web app |
 

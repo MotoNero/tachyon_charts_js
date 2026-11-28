@@ -3,9 +3,19 @@
 import type { Axis } from '../axes/axis';
 import type { PointSource } from '../data/source';
 import { DoubleRange } from '../numerics/range';
+import type { Colormap } from './colormap';
 import { meshVertexStride, type CommandList } from '../render/commands';
 import { packRgba8, type Rgba8 } from '../render/types';
 import { ChartSeries, type SeriesFrame } from '../pipeline/chart-series';
+import {
+  collectSourcePoints,
+  findNearest,
+  readSourcePoint,
+  type FoundPoint,
+  type HitTestMode,
+  type SelectionArea,
+} from '../hit-testing/hit-test';
+import { originOf } from './line-series';
 
 const f = Math.fround;
 
@@ -47,6 +57,25 @@ function roundHalfEven(value: number): number {
   const floor = Math.floor(value);
   const rest = value - floor;
   return rest > 0.5 || (rest === 0.5 && floor % 2 !== 0) ? floor + 1 : floor;
+}
+
+/** A fill by value: the color of the colormap at the value, from the low to the high end of a range. */
+export class ValueGradientFill implements SeriesFill {
+  /**
+   * @param colormap - The colors from the low to the high end.
+   * @param range - The values at both ends.
+   */
+  constructor(
+    /** The colors from the low to the high end. */
+    readonly colormap: Colormap,
+    /** The values at both ends. */
+    readonly range: DoubleRange,
+  ) {}
+
+  /** {@inheritDoc SeriesFill.colorAt} */
+  colorAt(_position: number, value: number): Rgba8 {
+    return this.colormap.sample((value - this.range.min) / (this.range.max - this.range.min));
+  }
 }
 
 /** Mixes two colors channel by channel, rounded as the .NET version does. */
@@ -93,6 +122,8 @@ export interface Corner {
 }
 
 const fringeWidth = 1;
+const valueSteps = 24;
+const lerp = (column: Column, part: number): number => column.lower + (column.upper - column.lower) * part;
 const straight = 0.01;
 
 /** @internal A soft band of one pixel along the outside of a slanted edge, from the color of the edge to nothing. */
@@ -236,6 +267,24 @@ export abstract class RibbonSeries extends ChartSeries {
     if (smoothsTop) {
       addFringe(this.mesh, b, c, f(f(a.x + d.x) / 2), f(f(a.y + d.y) / 2));
     }
+    // Colors blend linearly across a triangle, a colormap does not: it needs steps along the values.
+    if (fill instanceof ValueGradientFill) {
+      for (let step = 0; step < valueSteps; step++) {
+        const from = step / valueSteps;
+        const to = (step + 1) / valueSteps;
+        this.addSlice(
+          corner(frame, first.pixel, lerp(first, from), fill),
+          corner(frame, first.pixel, lerp(first, to), fill),
+          corner(frame, second.pixel, lerp(second, to), fill),
+          corner(frame, second.pixel, lerp(second, from), fill),
+        );
+      }
+      return;
+    }
+    this.addSlice(a, b, c, d);
+  }
+
+  private addSlice(a: Corner, b: Corner, c: Corner, d: Corner): void {
     const mesh = this.mesh;
     for (const point of [a, b, c, a, c, d]) {
       mesh.add(point.x, point.y, packRgba8(point.color));
@@ -287,6 +336,27 @@ export class AreaSeries extends RibbonSeries {
   /** {@inheritDoc ChartSeries.version} */
   get version(): number {
     return this.source.version + this.appearanceVersion;
+  }
+
+  /** {@inheritDoc ChartSeries.findPoint} */
+  override findPoint(
+    frame: SeriesFrame,
+    pixelX: number,
+    pixelY: number,
+    maximumDistance: number,
+    mode: HitTestMode,
+  ): FoundPoint | undefined {
+    return findNearest(this.source, originOf(this.xAxis), frame, pixelX, pixelY, maximumDistance, mode);
+  }
+
+  /** {@inheritDoc ChartSeries.collectPoints} */
+  override collectPoints(frame: SeriesFrame, area: SelectionArea, indices: number[]): void {
+    collectSourcePoints(this.source, originOf(this.xAxis), frame, area, indices);
+  }
+
+  /** {@inheritDoc ChartSeries.readPoint} */
+  override readPoint(index: number): { x: number; y: number } | undefined {
+    return readSourcePoint(this.source, originOf(this.xAxis), index);
   }
 
   /** {@inheritDoc ChartSeries.dataRange} */

@@ -168,7 +168,11 @@ const area: ChartTypeInfo = {
       assignments.push('showsValues = true');
     }
     const fill = colorCode(values, 'color');
-    if (fill) {
+    if (flagOf(values, 'valueColors')) {
+      const colormap = `${writer.use('Colormap')}.builtIn(${str(textOf(values, 'colormap', 'Turbo'))})`;
+      const range = `new ${writer.use('DoubleRange')}(${num(numberOf(values, 'colorFrom', -1))}, ${num(numberOf(values, 'colorTo', 1))})`;
+      assignments.push(`fill = new ${writer.use('ValueGradientFill')}(${colormap}, ${range})`);
+    } else if (fill) {
       assignments.push(`fill = new ${writer.use('SolidFill')}(${fill})`);
     }
     return seriesCode(series, `new ${writer.use('AreaSeries')}(${data}, x, y)`, assignments, axes);

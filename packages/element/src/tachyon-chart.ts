@@ -16,6 +16,7 @@ import {
   RemoteRenderDevice,
   RubberBandZoomModifier,
   setResamplingWorker,
+  fontSources,
   TextEngine,
   TooltipModifier,
   ZoomPanModifier,
@@ -732,13 +733,24 @@ declare global {
   }
 }
 
+// The bytes of a font file; a file packed with gzip is unpacked, unless the server already did it on the way.
+async function unpackedFont(response: Response): Promise<ArrayBuffer> {
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+    return bytes.buffer;
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).arrayBuffer();
+}
+
 // A cut or family a chart asked for, loaded from where `fontFaces` names it; the charts lay out anew once it came.
 function loadFontFace(family: string, bold: boolean, italic: boolean): void {
-  const url = TachyonChartElement.fontFaces[`${family.trim().toLowerCase()}|${bold ? 'b' : ''}${italic ? 'i' : ''}`];
+  const key = `${family.trim().toLowerCase()}|${bold ? 'b' : ''}${italic ? 'i' : ''}`;
+  const url = TachyonChartElement.fontFaces[key] ?? fontSources[key];
   if (url === undefined) {
     return;
   }
-  void Promise.all([fetch(url).then((response) => response.arrayBuffer()), shared.engine]).then(
+  void Promise.all([fetch(url).then(unpackedFont), shared.engine]).then(
     ([data, engine]) => {
       engine?.addFont(family, data, bold, italic);
       for (const chart of charts) {

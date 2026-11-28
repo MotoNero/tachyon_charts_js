@@ -40,6 +40,21 @@ export class LinearAxisTransform {
     }
   }
 
+  /**
+   * @internal The same mapping mirrored at a sum of pixels: a value lands at `sum` minus its pixel, as the upright
+   * frame of a chart whose X axis runs down needs.
+   */
+  mirrored(sum: number): LinearAxisTransform {
+    const mirrored = Object.create(LinearAxisTransform.prototype) as LinearAxisTransform;
+    Object.assign(mirrored, {
+      dataOrigin: this.dataOrigin,
+      pixelOrigin: sum - this.pixelOrigin,
+      pixelsPerUnit: -this.pixelsPerUnit,
+      scaling: this.scaling,
+    });
+    return mirrored;
+  }
+
   /** Whether the mapping has no nonlinear scale. */
   get isLinear(): boolean {
     return this.scaling === undefined;

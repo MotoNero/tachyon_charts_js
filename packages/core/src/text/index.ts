@@ -1,1 +1,1 @@
-export { atlasSize, TextEngine, type TextFont, type TextStyle } from './engine';
+export { atlasSize, fontSources, TextEngine, type TextFont, type TextStyle } from './engine';

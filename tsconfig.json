@@ -26,6 +26,9 @@
       "path": "packages/geo"
     },
     {
+      "path": "packages/icons"
+    },
+    {
       "path": "packages/medical"
     },
     {

@@ -174,6 +174,8 @@ export class ChartDefinition {
     readonly groupName?: string,
     /** Whether the chart draws on the main thread, with direct access to the GPU, also where the page uses a render worker. */
     readonly drawsOnMainThread = false,
+    /** Whether the chart is turned a quarter, its X axis running down. */
+    readonly isXDown = false,
   ) {}
 
   /**
@@ -181,9 +183,12 @@ export class ChartDefinition {
    * @throws RangeError when a series names an axis the chart does not have.
    */
   build(textEngine: TextEngine): BuiltChart {
-    const xAxes = this.xAxes.map((axis) => createAxis(axis, 'bottom'));
-    const yAxes = this.yAxes.map((axis) => createAxis(axis, 'left'));
-    const surface = new ChartSurface(xAxes, this.panes(yAxes), textEngine);
+    const turned = this.isXDown;
+    const xAxes = this.xAxes.map((axis) => createAxis(turned ? turnedAxis(axis) : axis, turned ? 'left' : 'bottom'));
+    const yAxes = this.yAxes.map((axis) => createAxis(turned ? turnedAxis(axis) : axis, turned ? 'bottom' : 'left'));
+    const surface = turned
+      ? this.turnedSurface(xAxes, yAxes, textEngine)
+      : new ChartSurface(xAxes, this.panes(yAxes), textEngine);
     surface.title = this.title;
     surface.titleFont = this.titleFont;
     surface.axisFont = this.axisFont;
@@ -204,6 +209,24 @@ export class ChartDefinition {
     return { surface, modifiers: this.modifiers.map((modifier) => modifier()), groupName: this.groupName };
   }
 
+  // Turned, the Y axes lie along the bottom or top and the X axes stand in the one pane; X runs down unless inverted.
+  private turnedSurface(xAxes: readonly Axis[], yAxes: readonly Axis[], textEngine: TextEngine): ChartSurface {
+    if (this.yAxes.some((axis) => axis.pane > 0)) {
+      throw new RangeError('A chart with the X axis down has one pane.');
+    }
+    const colorAxes = yAxes.filter((axis) => !axis.isHorizontal);
+    const along = yAxes.filter((axis) => axis.isHorizontal);
+    if (xAxes.some((axis) => axis.isHorizontal)) {
+      throw new RangeError('With the X axis down, X axes stand left or right and Y axes lie at the bottom or top.');
+    }
+    for (const axis of xAxes) {
+      axis.isInverted = !axis.isInverted;
+    }
+    const surface = new ChartSurface(along, [{ axes: [...xAxes, ...colorAxes] }], textEngine);
+    surface.isXDown = true;
+    return surface;
+  }
+
   // Vertical axes go into the pane they name, from the top.
   private panes(yAxes: readonly Axis[]): LayoutPane[] {
     const count = this.yAxes.length === 0 ? 1 : Math.max(...this.yAxes.map((axis) => axis.pane)) + 1;
@@ -221,6 +244,24 @@ export class ChartDefinition {
     }
     return panes;
   }
+}
+
+// A position turns with the chart: the bottom becomes the left side, the left side the bottom; top and right alike. A
+// color axis keeps beside the plot.
+function turnedAxis(definition: AxisDefinition): AxisDefinition {
+  if (definition.kind === 'color') {
+    return definition;
+  }
+  const turned: Partial<Record<AxisPosition, AxisPosition>> = {
+    bottom: 'left',
+    left: 'bottom',
+    top: 'right',
+    right: 'top',
+  };
+  const position = definition.position === undefined ? undefined : turned[definition.position];
+  const rest: { -readonly [K in keyof AxisDefinition]?: AxisDefinition[K] } = { ...definition };
+  delete rest.position;
+  return (position === undefined ? rest : { ...rest, position }) as AxisDefinition;
 }
 
 function createAxis(definition: AxisDefinition, fallback: AxisPosition): Axis {
@@ -614,6 +655,7 @@ export class ChartBuilder {
   private readonly modifierList: (() => ChartModifier)[] = [];
   private groupName: string | undefined;
   private onMainThread = false;
+  private turned = false;
   private hasLegendModifier = false;
   private titleText: string | undefined;
   private titleTextFont: TextFont | undefined;
@@ -715,6 +757,7 @@ export class ChartBuilder {
       [...this.modifierList],
       this.groupName,
       this.onMainThread,
+      this.turned,
     );
   }
 
@@ -730,6 +773,15 @@ export class ChartBuilder {
    */
   drawsOnMainThread(): this {
     this.onMainThread = true;
+    return this;
+  }
+
+  /**
+   * Turns the chart a quarter, as for logs of boreholes and profiles over depth: the X axis stands at the left and runs
+   * down, the Y axes lie along the bottom; the series draw upright and the picture turns. Such a chart has one pane.
+   */
+  xDown(): this {
+    this.turned = true;
     return this;
   }
 

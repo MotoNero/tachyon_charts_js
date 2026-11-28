@@ -118,9 +118,15 @@ export class AreaSeries extends RibbonSeries {
     get baseline(): number;
     set baseline(value: number);
     protected build(_frame: SeriesFrame, add: Parameters<RibbonSeries['build']>[1]): void;
+    collectPoints(frame: SeriesFrame, area: SelectionArea, indices: number[]): void;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     get fill(): SeriesFill;
     set fill(value: SeriesFill);
+    findPoint(frame: SeriesFrame, pixelX: number, pixelY: number, maximumDistance: number, mode: HitTestMode): FoundPoint | undefined;
+    readPoint(index: number): {
+        x: number;
+        y: number;
+    } | undefined;
     readonly source: PointSource;
     get version(): number;
 }
@@ -539,6 +545,7 @@ export class ChartBuilder {
     titleFont(font: TextFont): this;
     toDefinition(): ChartDefinition;
     xAxis(configure?: (axis: AxisBuilder) => unknown): this;
+    xDown(): this;
     yAxis(configure?: (axis: AxisBuilder) => unknown): this;
 }
 
@@ -555,11 +562,13 @@ export class ChartDefinition {
     overlays?: readonly ((chart: ChartSurface) => ChartOverlay)[],
     modifiers?: readonly (() => ChartModifier)[],
     groupName?: string | undefined,
-    drawsOnMainThread?: boolean);
+    drawsOnMainThread?: boolean,
+    isXDown?: boolean);
     readonly axisFont?: TextFont | undefined;
     build(textEngine: TextEngine): BuiltChart;
     readonly drawsOnMainThread: boolean;
     readonly groupName?: string | undefined;
+    readonly isXDown: boolean;
     readonly modifiers: readonly (() => ChartModifier)[];
     readonly overlays: readonly ((chart: ChartSurface) => ChartOverlay)[];
     readonly series: readonly SeriesDefinition[];
@@ -719,6 +728,8 @@ export abstract class ChartSeries {
     get sourcePointCount(): number;
     get stateVersion(): number;
     takeSnapshot(): void;
+    // @internal
+    turnsWithChart(): boolean;
     abstract get version(): number;
     readonly xAxis: Axis;
     readonly yAxis: Axis;
@@ -735,6 +746,7 @@ export class ChartSurface {
     get currentLayout(): ChartLayoutResult | undefined;
     get drawnPointCount(): number;
     finishRender(device: RenderDevice, target: RenderTarget): void;
+    get firstXAxis(): Axis;
     get frameCount(): number;
     get group(): SurfaceGroup | undefined;
     hasChanges(target: RenderTarget): boolean;
@@ -743,6 +755,7 @@ export class ChartSurface {
     get horizontalAxes(): readonly Axis[];
     invalidate(): void;
     invalidateLayout(): void;
+    isXDown: boolean;
     get overlays(): readonly ChartOverlay[];
     get panes(): readonly LayoutPane[];
     prepareData(): void;
@@ -1396,6 +1409,9 @@ export function findTriggerEdge(samples: ArrayLike<number>, level: number, hyste
 export function finiteSorted(values: Values): Float64Array;
 
 // @public
+export const fontSources: Record<string, string>;
+
+// @public
 export function formatFixed(value: number, decimals: number, culture: Culture): string;
 
 // @public
@@ -1803,6 +1819,8 @@ export class LineAnnotation extends Annotation {
 export class LinearAxisTransform {
     constructor(data: DoubleRange, pixelAtMin: number, pixelAtMax: number, scaling?: AxisScaling | undefined);
     get isLinear(): boolean;
+    // @internal
+    mirrored(sum: number): LinearAxisTransform;
     readonly pixelsPerUnit: number;
     toData(pixel: number): number;
     toPixel(value: number): number;
@@ -2383,6 +2401,8 @@ export class PieSeries extends ChartSeries {
     sliceName(index: number): string;
     sliceShare(index: number): number;
     sliceValue(index: number): number;
+    // @internal
+    turnsWithChart(): boolean;
     get version(): number;
 }
 
@@ -3135,11 +3155,13 @@ export class SeriesFrame {
     y: LinearAxisTransform,
     dpiScale: number,
     glowRadius?: number,
-    glowIntensity?: number);
+    glowIntensity?: number,
+    quarterTurn?: number | undefined);
     readonly bounds: PixelRect;
     readonly dpiScale: number;
     readonly glowIntensity: number;
     readonly glowRadius: number;
+    readonly quarterTurn?: number | undefined;
     readonly x: LinearAxisTransform;
     readonly y: LinearAxisTransform;
 }
@@ -3738,6 +3760,16 @@ export type TriggerState = 'triggered' | 'auto' | 'waiting' | 'stopped';
 
 // @public
 export function upperBound(x: NumberArray, count: number, value: number): number;
+
+// @public
+export class ValueGradientFill implements SeriesFill {
+    constructor(
+    colormap: Colormap,
+    range: DoubleRange);
+    colorAt(_position: number, value: number): Rgba8;
+    readonly colormap: Colormap;
+    readonly range: DoubleRange;
+}
 
 // @public
 export interface ValueLabel {

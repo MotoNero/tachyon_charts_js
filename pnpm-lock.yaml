@@ -89,6 +89,9 @@ importers:
       '@tachyon-charts/geo':
         specifier: workspace:*
         version: link:../../packages/geo
+      '@tachyon-charts/icons':
+        specifier: workspace:*
+        version: link:../../packages/icons
       '@tachyon-charts/large-data':
         specifier: workspace:*
         version: link:../../packages/large-data
@@ -131,6 +134,9 @@ importers:
       '@tachyon-charts/geo':
         specifier: workspace:*
         version: link:../geo
+      '@tachyon-charts/icons':
+        specifier: workspace:*
+        version: link:../icons
       '@tachyon-charts/large-data':
         specifier: workspace:*
         version: link:../large-data
@@ -156,6 +162,12 @@ importers:
         version: link:../render-webgpu
 
   packages/geo:
+    dependencies:
+      '@tachyon-charts/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/icons:
     dependencies:
       '@tachyon-charts/core':
         specifier: workspace:*

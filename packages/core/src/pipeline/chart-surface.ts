@@ -173,6 +173,14 @@ export class ChartSurface {
     return this.seriesList;
   }
 
+  /** Whether the chart is turned a quarter, its X axis running down; {@link ChartBuilder.xDown} sets it. */
+  isXDown = false;
+
+  /** The first X axis: the first horizontal axis, or the first axis of the pane when {@link ChartSurface.isXDown}. */
+  get firstXAxis(): Axis {
+    return (this.isXDown ? this.paneList[0]?.axes[0] : this.horizontal[0]) as Axis;
+  }
+
   /** The title above the plot. */
   get title(): string | undefined {
     return this.titleText;
@@ -266,11 +274,23 @@ export class ChartSurface {
    * @throws RangeError when its X axis is not a horizontal axis of this chart or its Y axis not in one of its panes.
    */
   addSeries(series: ChartSeries): void {
-    if (!this.horizontal.includes(series.xAxis)) {
-      throw new RangeError(`The X axis '${series.xAxis.id}' is not a horizontal axis of this chart.`);
+    // Turned, with the X axis down, the X axis stands in the pane and the Y axis lies along the edge.
+    const isTurned = !series.xAxis.isHorizontal;
+    const along = isTurned ? series.yAxis : series.xAxis;
+    const standing = isTurned ? series.xAxis : series.yAxis;
+    if (!this.horizontal.includes(along) || along.isHorizontal === standing.isHorizontal) {
+      throw new RangeError(
+        isTurned
+          ? `The Y axis '${series.yAxis.id}' is not a horizontal axis of this turned chart.`
+          : `The X axis '${series.xAxis.id}' is not a horizontal axis of this chart.`,
+      );
     }
-    if (!this.paneList.some((pane) => pane.axes.includes(series.yAxis))) {
-      throw new RangeError(`The Y axis '${series.yAxis.id}' is not in a pane of this chart.`);
+    if (!this.paneList.some((pane) => pane.axes.includes(standing))) {
+      throw new RangeError(
+        isTurned
+          ? `The X axis '${series.xAxis.id}' is not in the pane of this turned chart.`
+          : `The Y axis '${series.yAxis.id}' is not in a pane of this chart.`,
+      );
     }
     this.seriesList = [...this.seriesList, series];
     this.structure++;
@@ -367,8 +387,14 @@ export class ChartSurface {
         return;
       }
       const scale = frame.dpiScale;
+      const sum = frame.quarterTurn;
+      // A turned series answers in its upright frame.
       const area = SelectionArea.fromPolygon(
-        outline.map((point) => ({ x: Math.fround(point.x * scale), y: Math.fround(point.y * scale) })),
+        outline.map((point) => {
+          const x = Math.fround(point.x * scale);
+          const y = Math.fround(point.y * scale);
+          return sum === undefined ? { x, y } : { x: y, y: Math.fround(sum - x) };
+        }),
       );
       const indices: number[] = [];
       series.collectPoints(frame, area, indices);
@@ -517,7 +543,14 @@ export class ChartSurface {
       for (let i = 0; i < series.length; i++) {
         const item = series[i] as ChartSeries;
         if (item.isVisible) {
-          item.draw(frame, this.frames[i] as SeriesFrame);
+          const seriesFrame = this.frames[i] as SeriesFrame;
+          if (seriesFrame.quarterTurn !== undefined) {
+            frame.setQuarterTurn(seriesFrame.quarterTurn);
+          }
+          item.draw(frame, seriesFrame);
+          if (seriesFrame.quarterTurn !== undefined) {
+            frame.setQuarterTurn(undefined);
+          }
           points += item.drawnPointCount;
         }
       }
@@ -645,8 +678,10 @@ export class ChartSurface {
       return undefined;
     }
     const scale = frame.dpiScale;
-    const pixelX = position.x * scale;
-    const pixelY = position.y * scale;
+    // A turned series answers in its upright frame.
+    const sum = frame.quarterTurn;
+    const pixelX = sum === undefined ? position.x * scale : position.y * scale;
+    const pixelY = sum === undefined ? position.y * scale : sum - position.x * scale;
     const bounds = frame.bounds;
     if (
       pixelX < bounds.x ||
@@ -1079,15 +1114,43 @@ export class ChartSurface {
 
   private arrangeSeries(layout: ChartLayoutResult, scale: number): void {
     this.frames = this.seriesList.map((series) => {
-      const index = this.paneList.findIndex((pane) => pane.axes.includes(series.yAxis));
+      const isTurned = !series.xAxis.isHorizontal;
+      const paneAxis = isTurned ? series.xAxis : series.yAxis;
+      const index = this.paneList.findIndex((pane) => pane.axes.includes(paneAxis));
       const bounds = (layout.panes[index] as DipRect).toPixels(scale);
+      const glow = this.glowRadius * scale;
+      if (isTurned && !series.turnsWithChart()) {
+        return new SeriesFrame(
+          bounds,
+          series.xAxis.createTransform(bounds.y, bounds.height),
+          series.yAxis.createTransform(bounds.x, bounds.width),
+          scale,
+          glow,
+          this.glowIntensity,
+        );
+      }
+      if (!isTurned) {
+        return new SeriesFrame(
+          bounds,
+          series.xAxis.createTransform(bounds.x, bounds.width),
+          series.yAxis.createTransform(bounds.y, bounds.height),
+          scale,
+          glow,
+          this.glowIntensity,
+        );
+      }
+      // X runs down: the series draws upright in a frame with the height as its width, and the picture turns a
+      // quarter. The upright Y pixel of a value is sum minus its real X pixel.
+      const sum = 2 * bounds.x + bounds.width;
+      const upright = { x: bounds.y, y: bounds.x, width: bounds.height, height: bounds.width };
       return new SeriesFrame(
-        bounds,
-        series.xAxis.createTransform(bounds.x, bounds.width),
-        series.yAxis.createTransform(bounds.y, bounds.height),
+        upright,
+        series.xAxis.createTransform(bounds.y, bounds.height),
+        series.yAxis.createTransform(bounds.x, bounds.width).mirrored(sum),
         scale,
-        this.glowRadius * scale,
+        glow,
         this.glowIntensity,
+        sum,
       );
     });
   }

@@ -12,6 +12,7 @@ export {
   StackedAreaSeries,
   stackLayers,
   type SeriesFill,
+  ValueGradientFill,
 } from './ribbon-series';
 export { BarSeries, computeBarEnds, type BarLayout } from './bar-series';
 export { DigitalSeries } from './digital-series';

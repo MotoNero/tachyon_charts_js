@@ -1255,6 +1255,17 @@ const heavy = lazyPages(
   ],
   async () => (await import('./pages-3d')).heavyPages(),
 );
+const [symbolsPage] = lazyPages(
+  [
+    {
+      id: 'annotation-symbols',
+      name: 'Symbols at annotations',
+      group: 'Look',
+      hint: 'The symbol font loads when the chart first draws a symbol | Drag a line: move it',
+    },
+  ],
+  async () => (await import('./pages-icons')).iconPages(),
+) as [PageEntry];
 const large = lazyPages(
   [
     {
@@ -2142,6 +2153,7 @@ export const pages: readonly PageEntry[] = [
         );
     },
   },
+  symbolsPage,
   {
     id: 'themes',
     name: 'Themes',

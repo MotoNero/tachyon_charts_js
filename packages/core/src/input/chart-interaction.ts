@@ -205,6 +205,7 @@ export class ChartInteraction {
 
   /** Zooms around a position, so that the data under it stays there; a factor below 1 zooms in. */
   zoom(pane: PaneHit, position: Point, factor: number, direction: ChartDirection): void {
+    direction = this.onScreen(direction);
     this.run(() => {
       this.history.record(this.chart);
       if (appliesToX(direction)) {
@@ -222,6 +223,7 @@ export class ChartInteraction {
 
   /** Moves the data by a distance, so that it follows the pointer. */
   pan(pane: PaneHit, delta: Point, direction: ChartDirection): void {
+    direction = this.onScreen(direction);
     this.run(() => {
       this.history.record(this.chart);
       if (appliesToX(direction)) {
@@ -273,6 +275,7 @@ export class ChartInteraction {
 
   /** Shows the data inside an area of a pane. */
   zoomTo(pane: PaneHit, area: DipRect, direction: ChartDirection): void {
+    direction = this.onScreen(direction);
     this.run(() => {
       this.history.record(this.chart);
       if (appliesToX(direction)) {
@@ -302,11 +305,22 @@ export class ChartInteraction {
     });
   }
 
-  /** The value of the first horizontal axis at a position. */
+  /** The value of the first X axis at a position, also when the X axis runs down. */
   xValueAt(position: Point): number {
     const layout = this.chart.currentLayout;
+    if (this.chart.isXDown) {
+      return layout ? toData(this.chart.firstXAxis, layout.plotArea, position.y) : 0;
+    }
     const axis = this.chart.horizontalAxes[0];
     return layout && axis ? toData(axis, layout.plotArea, position.x) : 0;
+  }
+
+  // X and Y name the axes of the data; with the X axis down, X runs up and down on the screen.
+  private onScreen(direction: ChartDirection): ChartDirection {
+    if (!this.chart.isXDown || direction === 'both') {
+      return direction;
+    }
+    return direction === 'x' ? 'y' : 'x';
   }
 
   /** Shows or hides the preview of a zoom. */

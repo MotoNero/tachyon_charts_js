@@ -72,6 +72,23 @@ const look: readonly ParameterInfo[] = [
     choices: ['None', 'Warning', 'Info', 'Arrow', 'Marker'],
   },
   { name: 'labelIconColor', label: 'Label sign color', kind: 'color', default: '' },
+  {
+    name: 'labelSymbol',
+    label: 'Label symbol',
+    kind: 'text',
+    default: '',
+    description:
+      'The name of a Material Symbol, such as thermostat or bolt; empty for none. It takes the place of the sign.',
+  },
+  {
+    name: 'labelSymbolSize',
+    label: 'Label symbol size',
+    kind: 'number',
+    default: 0,
+    minimum: 0,
+    maximum: 72,
+    description: '0 for 0.9 lines of the label.',
+  },
   { name: 'dash', label: 'Line', kind: 'choice', default: 'Solid', choices: ['Solid', 'Dashed', 'Dotted'] },
   {
     name: 'thickness',
@@ -85,7 +102,7 @@ const look: readonly ParameterInfo[] = [
 ];
 
 // Only what differs from the plain look, as LookCode of the .NET version.
-function appearance(values: SpecValues): string | undefined {
+function appearance(writer: CodeWriter, values: SpecValues): string | undefined {
   const parts: string[] = [];
   const choice = (name: string, standard: string, property: string): void => {
     const chosen = textOf(values, name, standard);
@@ -128,6 +145,13 @@ function appearance(values: SpecValues): string | undefined {
   }
   choice('labelIcon', 'None', 'labelIcon');
   colored('labelIconColor', 'labelIconColor');
+  const symbol = textOf(values, 'labelSymbol').trim();
+  if (symbol.length > 0) {
+    const size = numberOf(values, 'labelSymbolSize', 0);
+    parts.push(
+      `labelSymbol: ${writer.use('MaterialSymbols', '@tachyon-charts/icons')}.symbol(${str(symbol)}${size > 0 ? `, ${num(size)}` : ''})`,
+    );
+  }
   choice('dash', 'Solid', 'dash');
   if (numberOf(values, 'thickness', 0) > 0) {
     parts.push(`thickness: ${num(numberOf(values, 'thickness', 0))}`);
@@ -137,7 +161,7 @@ function appearance(values: SpecValues): string | undefined {
 
 // The annotation made, its members set, and a call that places it.
 function annotationCode(
-  _writer: CodeWriter,
+  writer: CodeWriter,
   values: SpecValues,
   editable: boolean,
   make: string,
@@ -147,7 +171,7 @@ function annotationCode(
 ): string {
   const chosen = colorCode({ color: textOf(values, 'color', standardColor) }, 'color');
   const label = textOf(values, 'label');
-  const look = appearance(values);
+  const look = appearance(writer, values);
   const all = [
     ...members,
     ...(label.length > 0 ? [`label: ${str(label)}`] : []),

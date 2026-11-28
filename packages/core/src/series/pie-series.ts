@@ -91,6 +91,11 @@ export function pieDirection(angle: number): { x: number; y: number } {
 
 /** A pie or, with an inner radius, a donut: one slice per value, from the top clockwise. */
 export class PieSeries extends ChartSeries {
+  /** @internal A pie keeps upright in a chart whose X axis runs down. */
+  override turnsWithChart(): boolean {
+    return false;
+  }
+
   private readonly mesh = new Mesh();
   private slices: PieSlices;
   private palette: readonly Rgba8[] = defaultPalette;
