@@ -436,6 +436,21 @@ export class CandleSeries extends ChartSeries {
     return this.data.version + this.appearance;
   }
 
+  /** {@inheritDoc ChartSeries.sourcePointCount} */
+  override get sourcePointCount(): number {
+    return this.data.count;
+  }
+
+  // The time and the close of a candle, as the .NET version reads them.
+  /** {@inheritDoc ChartSeries.readPoint} */
+  override readPoint(index: number): { x: number; y: number } | undefined {
+    if (!(index >= 0 && index < this.data.count)) {
+      return undefined;
+    }
+    const candle = this.data.at(index);
+    return { x: candle.time - originOf(this.xAxis), y: candle.close };
+  }
+
   /** {@inheritDoc ChartSeries.dataRange} */
   override dataRange(axis: 'x' | 'y'): DoubleRange | undefined {
     if (this.data.count === 0) {

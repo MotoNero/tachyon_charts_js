@@ -126,6 +126,10 @@ const candles: ChartTypeInfo = {
   usesTime: true,
   parameters: [
     { name: 'style', label: 'Style', kind: 'choice', default: 'Candles', choices: candleKinds },
+    {
+      ...valuesParameter,
+      description: 'Labels with the closing price of each candle; labels that would cover others are left out.',
+    },
     { name: 'volume', label: 'Volume below', kind: 'flag', default: true },
     {
       name: 'profile',
@@ -194,6 +198,9 @@ const candles: ChartTypeInfo = {
     }
     if (flagOf(values, 'hollow')) {
       look.push('s.rising = { ...s.rising, isHollow: true };');
+    }
+    if (flagOf(values, 'values')) {
+      look.push('s.showsValues = true;');
     }
     const lines = [
       `${writer.use('candles')}(\n  c,\n  ${data},\n  (s) => {\n${look.map((line) => `    ${line}`).join('\n')}\n  },\n  ${str(axes.y)},\n);`,
@@ -388,17 +395,77 @@ const spectrogram: ChartTypeInfo = {
       description: 'From..to, for example -0.1..1.1; empty to follow the values.',
     },
     missingColor,
+    {
+      name: 'live',
+      label: 'Live rows',
+      kind: 'flag',
+      default: false,
+      description: 'New rows keep coming after the newest one, as from a measurement.',
+    },
+    { name: 'rate', label: 'Rows per second', kind: 'number', default: 60, minimum: 1, maximum: 1000 },
   ],
   code(writer, series, data, axes, index) {
     const values = series.parameters;
     const id = `values${String(index + 1)}`;
     const make = `new ${writer.use('SpectrogramSeries')}(${data}, x, y, colors)`;
-    return [
+    const result = [
       colorAxisCode(values, 'Plasma', id, rangeCode(values)),
       seriesCode(series, make, [], axes, colorScale(writer, values, id)),
-    ].join('\n');
+    ];
+    if (flagOf(values, 'live')) {
+      // The tone of the sample with pauses goes on with them.
+      const pauses = series.data.sample === 'wanderingTone';
+      const start = rowsHelper(writer);
+      result.push(
+        `${writer.running()}.push(${start}(${data}, ${num(numberOf(values, 'rate', 60))}, ${String(pauses)}));`,
+      );
+    }
+    return result.join('\n');
   },
 };
+
+// StartRows and NextRow of the .NET version: rows of a tone that wanders and its overtone, as many as are due.
+function rowsHelper(writer: CodeWriter): string {
+  const data = writer.useType('SpectrogramData');
+  const parameters = [
+    writer.parameter('data', data),
+    writer.parameter('rate', 'number'),
+    writer.parameter('pauses', 'boolean'),
+  ].join(', ');
+  return writer.helper(
+    'startRows',
+    [
+      '// New rows keep coming at a rate after the newest one; with pauses the tone stops for six of every hundred rows.',
+      '// Returns what stops them.',
+      `function startRows(${parameters})${writer.type('() => void')} {`,
+      '  const row = new Float32Array(data.columns);',
+      '  const first = data.totalRows;',
+      '  const started = performance.now();',
+      '  let written = 0;',
+      '  const tick = () => {',
+      '    // Every row due since the last tick; the timer may come late, the rows do not.',
+      '    for (let due = Math.floor(((performance.now() - started) / 1000) * rate); written < due; written++) {',
+      '      const index = first + written;',
+      '      const center = row.length / 2 + (row.length / 2.5) * Math.sin(index * 0.03);',
+      '      const pause = pauses && index % 100 >= 60 && index % 100 < 66;',
+      '      for (let i = 0; i < row.length; i++) {',
+      '        const distance = (i - center) / 6;',
+      '        const overtone = (i - center / 2) / 10;',
+      '        row[i] = pause',
+      '          ? Number.NaN',
+      '          : Math.exp(-distance * distance) + 0.4 * Math.exp(-overtone * overtone) + 0.05 * Math.sin(i * 0.9);',
+      '      }',
+      '      data.appendRow(row);',
+      '    }',
+      '  };',
+      '  const timer = setInterval(tick, 10);',
+      '  return () => {',
+      '    clearInterval(timer);',
+      '  };',
+      '}',
+    ].join('\n'),
+  );
+}
 
 const polarParts = ['Line', 'Area', 'Markers', 'Area, Line', 'Line, Markers', 'Area, Line, Markers'];
 

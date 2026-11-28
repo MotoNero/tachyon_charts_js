@@ -92,6 +92,8 @@ export interface ChartTypeInfo {
    * prepares the data, and each chart takes them.
    */
   views?(writer: CodeWriter, series: SeriesSpec, data: string): ViewCode[];
+  /** Whether a series of the type shows its views; always when left out. */
+  hasViews?(series: SeriesSpec): boolean;
   /** Whether the type shows no data of its own, such as the axis box alone; then no sample is made for it. */
   readonly noData?: boolean;
   /** Whether the series goes into the 3D scene of the chart; its code then uses the scene builder `s`. */

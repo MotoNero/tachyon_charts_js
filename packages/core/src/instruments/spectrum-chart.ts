@@ -2,6 +2,7 @@
 // chart that follows the display, as SpectrumOverlay, SpectrumSync, SpectrumModifier and SpectrumChart of the .NET
 // version.
 import type { Axis } from '../axes/axis';
+import { ColorAxis } from '../axes/color-axis';
 import { NumericAxis, type NumericLabelFormat } from '../axes/numeric-axis';
 import type { ChartBuilder } from '../fluent/chart-builder';
 import { ZoomPanModifier } from '../input/navigation-modifiers';
@@ -11,10 +12,12 @@ import type { DipRect } from '../layout/chart-layout';
 import { chartText, invariantCulture } from '../locale/culture';
 import { formatFixed, formatWithPrefix, stepOneTwoFive } from '../locale/format';
 import { roundHalfEven } from '../numerics/nice';
+import { DoubleRange } from '../numerics/range';
 import { ChartOverlay, type OverlayCanvas } from '../overlays/chart-overlay';
 import type { ChartSurface } from '../pipeline/chart-surface';
 import type { Rgba8 } from '../render/types';
 import { LineSeries } from '../series/line-series';
+import { SpectrogramSeries } from '../series/spectrogram-series';
 import { ScopeSync, withUnit } from './scope-chart';
 import { scopeHorizontalDivisions, scopeVerticalDivisions } from './scope-display';
 import { ScopePersistenceSeries } from './scope-persistence';
@@ -345,4 +348,66 @@ export function spectrum(builder: ChartBuilder, display: SpectrumDisplay): Chart
     .addOverlay((chart) => new SpectrumSync(chart, display))
     .addOverlay(() => new SpectrumOverlay(display))
     .addModifier(() => new SpectrumModifier(display));
+}
+
+/** Keeps the history of a spectrum on the frequencies and levels of its display, as SpectrumHistorySync of .NET. */
+export class SpectrumHistorySync extends ChartOverlay {
+  constructor(
+    private readonly chart: ChartSurface,
+    private readonly display: SpectrumDisplay,
+  ) {
+    super();
+  }
+
+  /** {@inheritDoc ChartOverlay.version} */
+  override get version(): number {
+    return super.version + this.display.version;
+  }
+
+  /** {@inheritDoc ChartOverlay.draw} */
+  draw(): void {
+    const display = this.display;
+    const frequency = this.chart.horizontalAxes[0];
+    if (frequency && (frequency.visibleRange.min !== display.start || frequency.visibleRange.max !== display.stop)) {
+      frequency.visibleRange = new DoubleRange(display.start, display.stop);
+    }
+    const bottom = display.referenceLevel - display.perDivision * scopeVerticalDivisions;
+    for (const axis of this.chart.panes[0]?.axes ?? []) {
+      if (axis instanceof ColorAxis) {
+        axis.isHidden = true;
+        if (axis.visibleRange.min !== bottom || axis.visibleRange.max !== display.referenceLevel) {
+          axis.visibleRange = new DoubleRange(bottom, display.referenceLevel);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Describes the history of a spectrum analyzer, as SpectrumHistory of the .NET version: the spectra over time as a
+ * waterfall in Inferno, the newest row at the top, over the frequencies of the display.
+ */
+export function spectrumHistory(builder: ChartBuilder, display: SpectrumDisplay): ChartBuilder {
+  const data = display.history;
+  return builder
+    .xAxis((a) => a.numeric('frequency').range(display.start, display.stop).hidden())
+    .yAxis((a) => a.numeric('time').range(-data.rows, 0).hidden())
+    .yAxis((a) =>
+      a
+        .color('Inferno', 'level')
+        .range(display.referenceLevel - 80, display.referenceLevel)
+        .hidden(),
+    )
+    .addSeries(
+      (x, y, axis) => {
+        const series = new SpectrogramSeries(data, x, y, axis('level') as ColorAxis);
+        series.xStart = display.historyStart;
+        series.xStep = (display.historyStop - display.historyStart) / data.columns;
+        series.yStep = 1;
+        return series;
+      },
+      'frequency',
+      'time',
+    )
+    .addOverlay((chart) => new SpectrumHistorySync(chart, display));
 }

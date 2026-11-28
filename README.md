@@ -319,6 +319,8 @@ and a `FrequencyMask` whose worst violation it reports. Each trace also goes int
 400 rows. `spectrum(builder, display)` describes the chart with graticule, mask, markers and readouts; the wheel
 zooms the frequencies, at the left edge it steps the dB per division and with Ctrl the reference level; dragging
 moves the frequencies or, at the mask, the mask; a click sets the marker, Ctrl+click adds or removes one.
+`spectrumHistory(builder, display)` shows the history as a waterfall in Inferno, the newest spectrum at the top, over
+the same frequencies; in the configurator the history stands alone or in a second chart below the trace.
 
 ```ts
 import { ChartBuilder, FrequencyMask, spectrum, SpectrumDisplay } from '@tachyon-charts/core';
@@ -1038,8 +1040,8 @@ overview.chart = new ChartBuilder()
 
 `lastValue()` on a line puts a plate with its newest value at the axis, in the color of the line; plates that meet
 move apart and a value outside the view sticks to the edge. `values()` on a line and `showsValues` on any series write
-the values beside the points, above grouped bars and in the middle of stacked ones, leaving out labels that would
-overlap. `RolloverModifier` draws a line at the pointer with the value of every series there, stacked where they meet;
+the values beside the points, above grouped bars and in the middle of stacked ones, and the closing price above each
+candle, leaving out labels that would overlap. `RolloverModifier` draws a line at the pointer with the value of every series there, stacked where they meet;
 a `CrosshairModifier` with `showsValues` lists them in a box beside the cross.
 
 ```ts

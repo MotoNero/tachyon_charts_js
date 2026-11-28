@@ -424,9 +424,9 @@ const landscapeFile: SampleInfo = {
   id: 'landscapeFile',
   name: 'A scanned landscape from a file, written once',
   shape: 'cloudPages',
-  defaultCount: 20_000_000,
+  defaultCount: 10_000_000,
   minimumCount: 1000,
-  maximumCount: 50_000_000,
+  maximumCount: 20_000_000,
   isAsync: true,
   returns: 'string',
   uses: [

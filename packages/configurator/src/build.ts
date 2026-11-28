@@ -211,7 +211,7 @@ function describeViews(
   const series = spec.series[0];
   const type = series && spec.series.length === 1 ? catalog.findType(series.type) : undefined;
   const sample = series ? catalog.findSample(series.data.sample) : undefined;
-  if (!series || !type?.views || !sample) {
+  if (!series || !type?.views || !sample || type.hasViews?.(series) === false) {
     return undefined;
   }
   const make = sampleFunction(writer, sample);

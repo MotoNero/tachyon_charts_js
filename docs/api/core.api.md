@@ -493,8 +493,13 @@ export class CandleSeries extends ChartSeries {
     get hoveredIndex(): number;
     set hoveredIndex(value: number);
     prepare(_device: RenderDevice, frame: SeriesFrame): void;
+    readPoint(index: number): {
+        x: number;
+        y: number;
+    } | undefined;
     get rising(): CandleLook;
     set rising(value: CandleLook);
+    get sourcePointCount(): number;
     get style(): CandleStyle;
     set style(value: CandleStyle);
     get version(): number;
@@ -3464,6 +3469,16 @@ export class SpectrumDisplay {
     get stop(): number;
     // @internal
     readonly trace: ScopeChannel;
+    get version(): number;
+}
+
+// @public
+export function spectrumHistory(builder: ChartBuilder, display: SpectrumDisplay): ChartBuilder;
+
+// @public
+export class SpectrumHistorySync extends ChartOverlay {
+    constructor(chart: ChartSurface, display: SpectrumDisplay);
+    draw(): void;
     get version(): number;
 }
 

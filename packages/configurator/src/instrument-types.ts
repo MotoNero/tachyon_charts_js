@@ -304,12 +304,38 @@ const spectrumType: ChartTypeInfo = {
       description: 'New spectra keep coming, as from a measurement.',
     },
     { name: 'rate', label: 'Spectra per second', kind: 'number', default: 30, minimum: 1, maximum: 200 },
+    {
+      name: 'history',
+      label: 'History only',
+      kind: 'flag',
+      default: false,
+      description: 'The spectra over time as a waterfall instead of the trace.',
+    },
+    {
+      name: 'historyBelow',
+      label: 'History below the trace',
+      kind: 'flag',
+      default: false,
+      description: 'A second chart below the trace with the spectra over time, both from the same measurement.',
+    },
   ],
   code(writer, series, data) {
     const result = spectrumSetup(writer, series, data, 30);
-    result.push(`${writer.use('spectrum')}(c, ${data});`);
+    // With the history below, the views draw trace and history; the code here only prepares the display.
+    if (!flagOf(series.parameters, 'historyBelow')) {
+      const describe = flagOf(series.parameters, 'history') ? 'spectrumHistory' : 'spectrum';
+      result.push(`${writer.use(describe)}(c, ${data});`);
+    }
     return result.join('\n');
   },
+  hasViews: (series) => flagOf(series.parameters, 'historyBelow'),
+  views(writer, _series, data) {
+    return [
+      { name: 'Spectrum', code: `${writer.use('spectrum')}(c, ${data});` },
+      { name: 'History', code: `${writer.use('spectrumHistory')}(c, ${data});` },
+    ];
+  },
+  columns: () => 1,
 };
 
 interface Limit {

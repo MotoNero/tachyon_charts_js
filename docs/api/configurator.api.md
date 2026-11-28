@@ -140,6 +140,7 @@ export interface ChartTypeInfo {
     code(writer: CodeWriter, series: SeriesSpec, data: string, axes: SeriesAxes, index: number): string;
     columns?(series: SeriesSpec, count: number): number;
     readonly defaultSample: string;
+    hasViews?(series: SeriesSpec): boolean;
     readonly id: string;
     readonly inScene?: boolean;
     readonly name: string;
