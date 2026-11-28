@@ -10,6 +10,7 @@ import { colorCode } from './series-code';
 import { flagOf, numberOf, textOf, type SeriesSpec, type SpecValues } from './spec';
 
 const threeD = '@tachyon-charts/3d';
+const large = '@tachyon-charts/large-data';
 const colormaps = ['Viridis', 'Inferno', 'Magma', 'Plasma', 'Turbo', 'Grayscale'];
 const red = { r: 255, g: 70, b: 70, a: 255 };
 
@@ -394,6 +395,78 @@ const cloud = sceneType({
     return `s.addCloud(new ${writer.use('PointCloud3D', threeD)}(${data}${options(parts)}));`;
   },
 });
+
+// CloudFileSamples3D of the .NET version: a cloud of three float columns of a file, sorted once into pages in a
+// worker; a sample of every page shows the whole at once, the pages a view needs come in as it moves.
+const cloudFile = sceneType({
+  id: 'cloudFile3d',
+  name: 'Point cloud from a file',
+  shape: 'cloudPages',
+  defaultSample: 'landscapeFile',
+  height: [-1, 1],
+  parameters: [
+    colormap('Viridis'),
+    { name: 'pointSize', label: 'Point size', kind: 'number', default: 2, minimum: 1, maximum: 20 },
+  ],
+  add(writer, series, data) {
+    const values = series.parameters;
+    const size = numberOf(values, 'pointSize', 2);
+    const build = writer.use('buildCloudPagesInWorker', large);
+    const pages = `new ${writer.use('CloudPages', threeD)}(${build}({ opfs: ${data} }, [0, 1, 2]).file)`;
+    const colors = `heightColors: ${writer.use('Colormap')}.builtIn(${str(textOf(values, 'colormap', 'Viridis'))})`;
+    return `s.addCloud(new ${writer.use('PointCloud3D', threeD)}(${pages}, { ${colors}, pointSize: ${num(size)} }));`;
+  },
+});
+
+// The landscape of the .NET version, the same points: pieces of 4 194 304 with random numbers of their own, hills,
+// a fine ripple and a little noise over -1 to 1.
+const landscapeFile: SampleInfo = {
+  id: 'landscapeFile',
+  name: 'A scanned landscape from a file, written once',
+  shape: 'cloudPages',
+  defaultCount: 20_000_000,
+  minimumCount: 1000,
+  maximumCount: 50_000_000,
+  isAsync: true,
+  returns: 'string',
+  uses: [
+    'SeededRandom',
+    `${large}#ColumnFile`,
+    `${large}#ColumnFileWriter`,
+    `${large}#opfsFile`,
+    `${large}#opfsSource`,
+    `${large}#writableSink`,
+  ],
+  body: `// The path of the file in the private files of the page (OPFS); written once, kept for later visits.
+const path = \`tachyon-samples/landscape-\${String(count)}.tcol\`;
+let complete = false;
+try {
+  complete = (await ColumnFile.open(await opfsSource(path))).rows === count;
+} catch {
+  complete = false;
+}
+if (!complete) {
+  const handle = await opfsFile(path, true);
+  const writer = new ColumnFileWriter(writableSink(await handle.createWritable()), { type: 'float32', columns: 3 });
+  const piece = 1 << 22;
+  const rows = new Float32Array(piece * 3);
+  for (let first = 0; first < count; first += piece) {
+    const length = Math.min(piece, count - first);
+    const random = new SeededRandom(first / piece);
+    for (let i = 0; i < length; i++) {
+      const a = random.nextDouble() * 2 - 1;
+      const b = random.nextDouble() * 2 - 1;
+      rows[i * 3] = a;
+      rows[i * 3 + 1] = b;
+      rows[i * 3 + 2] =
+        0.45 * Math.sin(a * 4) * Math.cos(b * 3) + 0.15 * Math.sin((a + b) * 11) + 0.02 * random.nextDouble();
+    }
+    await writer.append(length === piece ? rows : rows.subarray(0, length * 3));
+  }
+  await writer.close();
+}
+return path;`,
+};
 
 const map = sceneType({
   id: 'map3d',
@@ -1070,6 +1143,7 @@ export const threeDModule: ChartModule = {
     scatter,
     bubbles,
     cloud,
+    cloudFile,
     map,
     volume,
     antenna,
@@ -1080,7 +1154,10 @@ export const threeDModule: ChartModule = {
     surfaceCut,
     spectrumWaterfall,
   ],
-  samples: [...samples3D, ...modelSamples3D, ...liveSamples],
+  samples: [...samples3D, ...modelSamples3D, ...liveSamples, landscapeFile],
   scene,
-  load: async () => ({ [threeD]: { ...(await import('@tachyon-charts/3d')) } }),
+  load: async () => ({
+    [threeD]: { ...(await import('@tachyon-charts/3d')) },
+    [large]: { ...(await import('@tachyon-charts/large-data')) },
+  }),
 };
