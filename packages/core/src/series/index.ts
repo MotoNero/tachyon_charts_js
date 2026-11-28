@@ -1,6 +1,6 @@
 export { LineSeries } from './line-series';
 export { PixelLine } from './pixel-line';
-export { ScatterSeries } from './scatter-series';
+export { ScatterSeries, type ScatterMode } from './scatter-series';
 export {
   AreaSeries,
   BandSeries,

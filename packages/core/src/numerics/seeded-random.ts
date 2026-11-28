@@ -50,6 +50,17 @@ export class SeededRandom {
     return this.sample() * (1 / intMax);
   }
 
+  /**
+   * A float32 from 0 to 1, exclusive, as NextSingle(): a sample rounded to float32, drawn again when it rounds up to 1.
+   */
+  nextSingle(): number {
+    let value = Math.fround(this.nextDouble());
+    while (value === 1) {
+      value = Math.fround(this.nextDouble());
+    }
+    return value;
+  }
+
   /** A whole number from `minValue` to `maxValue`, exclusive, as Next(minValue, maxValue) for ranges below 2^31. */
   nextIntBetween(minValue: number, maxValue: number): number {
     return Math.trunc(this.sample() * (1 / intMax) * (maxValue - minValue)) + minValue;

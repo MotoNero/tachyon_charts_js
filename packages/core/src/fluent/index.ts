@@ -11,6 +11,7 @@ export {
   type CustomSeriesDefinition,
   type LineDefinition,
   type ScatterDefinition,
+  type ScatterDensityDefinition,
   type SeriesDefinition,
   type SeriesDefinitionBase,
 } from './chart-builder';

@@ -1,6 +1,7 @@
 // One marker for every finite point of a data source (ScatterSeries of the .NET version, without the density map,
 // which comes with the color axis).
 import type { Axis } from '../axes/axis';
+import type { ColorAxis } from '../axes/color-axis';
 import {
   collectSourcePoints,
   findNearest,
@@ -12,20 +13,30 @@ import {
 } from '../hit-testing/hit-test';
 import type { ValueLabel } from '../pipeline/value-label';
 import { emptySnapshot, type DataSnapshot, type PointSource } from '../data/source';
-import type { DoubleRange } from '../numerics/range';
+import { DoubleRange } from '../numerics/range';
 import type { AxisScaling } from '../numerics/scaling';
 import type { CommandList, MarkerShape, MarkerStyle } from '../render/commands';
 import type { RenderDevice } from '../render/device';
 import { packRgba8, type Rgba8 } from '../render/types';
 import { ChartSeries, type SeriesFrame } from '../pipeline/chart-series';
+import { DensityRaster } from './density-raster';
 import { DataRanges, originOf, VertexBuffer } from './line-series';
 
 const f = Math.fround;
 const largest = 3.4028234663852886e38;
 const shapes: ReadonlySet<MarkerShape> = new Set(['circle', 'square', 'triangle', 'diamond', 'cross', 'plus']);
 
+/** How a scatter series shows its points: `auto` switches to the density map when the plot is full of points. */
+export type ScatterMode = 'auto' | 'markers' | 'density';
+
+const scatterModes: ReadonlySet<ScatterMode> = new Set(['auto', 'markers', 'density']);
+// The points sampled to tell the visible density, and the share of the threshold at which the density map ends again.
+const densitySampleCount = 65536;
+const densityReturn = 0.8;
+
 /**
- * One marker for every finite point of a data source. Colors and sizes per point are optional; when given, they have
+ * One marker for every finite point of a data source. With a {@link ScatterSeries.densityAxis}, a plot full of points
+ * switches from markers to a density map: the points counted per pixel, colored by the axis. Colors and sizes per point are optional; when given, they have
  * as many entries as the source has points, and changing their content needs the property set again.
  */
 export class ScatterSeries extends ChartSeries {
@@ -46,6 +57,13 @@ export class ScatterSeries extends ChartSeries {
   private uploadedInstances = -1;
   private device: RenderDevice | undefined;
   private readonly gpu = new VertexBuffer();
+  private readonly density = new DensityRaster();
+  private ownDensityAxis: ColorAxis | undefined;
+  private scatterMode: ScatterMode = 'auto';
+  private threshold = 1;
+  private densityActive = false;
+  private estimateVersion = -1;
+  private readonly estimateFrame = new Float64Array(6);
 
   constructor(
     /** The data. */
@@ -136,6 +154,62 @@ export class ScatterSeries extends ChartSeries {
     this.instanceChanged();
   }
 
+  /** The scale of the density map, or `undefined` to always draw markers; it belongs to a pane of the chart. */
+  get densityAxis(): ColorAxis | undefined {
+    return this.ownDensityAxis;
+  }
+
+  set densityAxis(value: ColorAxis | undefined) {
+    this.ownDensityAxis = value;
+    this.instanceChanged();
+  }
+
+  /** How the points show; `auto` by default. */
+  get mode(): ScatterMode {
+    return this.scatterMode;
+  }
+
+  set mode(value: ScatterMode) {
+    if (!scatterModes.has(value)) {
+      throw new RangeError(`"${value}" is no scatter mode.`);
+    }
+    this.scatterMode = value;
+    this.estimateVersion = -1;
+    this.instanceChanged();
+  }
+
+  /** The visible points per pixel from which the mode `auto` shows the density; 1 by default. */
+  get densityThreshold(): number {
+    return this.threshold;
+  }
+
+  set densityThreshold(value: number) {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new RangeError(`The threshold must be positive, not ${String(value)}.`);
+    }
+    this.threshold = value;
+    this.estimateVersion = -1;
+    this.instanceChanged();
+  }
+
+  /** Whether the last frame showed the density. */
+  get isDensityActive(): boolean {
+    return this.densityActive;
+  }
+
+  /** {@inheritDoc ChartSeries.colorAxis} */
+  override get colorAxis(): ColorAxis | undefined {
+    return this.ownDensityAxis;
+  }
+
+  /** {@inheritDoc ChartSeries.colorRange} */
+  override colorRange(): DoubleRange | undefined {
+    // Pixels without a point stay below the range, which lets a transparent color show the plot.
+    return this.densityActive && this.density.maximum > 0
+      ? new DoubleRange(1, Math.max(this.density.maximum, 2))
+      : undefined;
+  }
+
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.fillColor;
@@ -148,7 +222,7 @@ export class ScatterSeries extends ChartSeries {
 
   /** {@inheritDoc ChartSeries.drawnPointCount} */
   override get drawnPointCount(): number {
-    return this.count;
+    return this.densityActive ? this.view.count : this.count;
   }
 
   /** {@inheritDoc ChartSeries.findPoint} */
@@ -194,8 +268,16 @@ export class ScatterSeries extends ChartSeries {
   }
 
   /** {@inheritDoc ChartSeries.prepare} */
-  override prepare(device: RenderDevice): void {
+  override prepare(device: RenderDevice, frame: SeriesFrame): void {
     const snapshot = this.view;
+    const axis = this.ownDensityAxis;
+    if (axis && this.chooseDensity(frame)) {
+      this.densityActive = true;
+      this.density.update(device, frame, snapshot, originOf(this.xAxis), this.xAxis.scaling, this.yAxis.scaling);
+      this.density.updateTable(device, axis);
+      return;
+    }
+    this.densityActive = false;
     if (
       this.device === device &&
       this.uploadedData === snapshot.version &&
@@ -223,11 +305,16 @@ export class ScatterSeries extends ChartSeries {
   /** Frees the buffer on the GPU; the next frame makes it again. */
   dispose(): void {
     this.gpu.dispose();
+    this.density.releaseResources();
     this.device = undefined;
   }
 
   /** {@inheritDoc ChartSeries.draw} */
   draw(commands: CommandList, frame: SeriesFrame): void {
+    if (this.densityActive && this.ownDensityAxis) {
+      this.density.draw(commands, frame, this.ownDensityAxis);
+      return;
+    }
     const buffer = this.gpu.buffer;
     if (!buffer || this.count === 0) {
       return;
@@ -244,6 +331,56 @@ export class ScatterSeries extends ChartSeries {
       clip: frame.bounds,
     };
     commands.drawMarkers(buffer, 0, this.count, style);
+  }
+
+  // A sample tells the visible density without touching all points. Between the two limits the mode stays, so that a
+  // view at the threshold does not flicker.
+  private chooseDensity(frame: SeriesFrame): boolean {
+    if (this.scatterMode !== 'auto') {
+      return this.scatterMode === 'density';
+    }
+    const snapshot = this.view;
+    const bounds = frame.bounds;
+    const last = this.estimateFrame;
+    const scaleX = frame.x.pixelsPerUnit;
+    const scaleY = frame.y.pixelsPerUnit;
+    const offsetX = frame.x.toPixelLinear(0);
+    const offsetY = frame.y.toPixelLinear(0);
+    if (
+      this.estimateVersion === snapshot.version &&
+      last[0] === scaleX &&
+      last[1] === scaleY &&
+      last[2] === offsetX &&
+      last[3] === offsetY &&
+      last[4] === bounds.width &&
+      last[5] === bounds.height
+    ) {
+      return this.densityActive;
+    }
+    const stride = Math.max(Math.trunc(snapshot.count / densitySampleCount), 1);
+    const origin = originOf(this.xAxis);
+    let inside = 0;
+    for (let i = 0; i < snapshot.count; i += stride) {
+      const pixelX = frame.x.toPixel((snapshot.x[i] as number) - origin);
+      const pixelY = frame.y.toPixel(snapshot.y[i] as number);
+      if (
+        pixelX >= bounds.x &&
+        pixelY >= bounds.y &&
+        pixelX < bounds.x + bounds.width &&
+        pixelY < bounds.y + bounds.height
+      ) {
+        inside++;
+      }
+    }
+    const density = (inside * stride) / Math.max(bounds.width * bounds.height, 1);
+    this.estimateVersion = snapshot.version;
+    last[0] = scaleX;
+    last[1] = scaleY;
+    last[2] = offsetX;
+    last[3] = offsetY;
+    last[4] = bounds.width;
+    last[5] = bounds.height;
+    return density >= this.threshold * (this.densityActive ? densityReturn : 1);
   }
 
   private instanceChanged(): void {

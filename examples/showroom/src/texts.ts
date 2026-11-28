@@ -308,6 +308,8 @@ const german: Readonly<Record<string, string>> = {
   'Wheel: zoom | Drag: pan | Wheel over the color bar: values':
     'Rad: Zoom | Ziehen: Verschieben | Rad über dem Farbbalken: Werte',
   Histogram: 'Histogramm',
+  'Scatter density': 'Punktdichte',
+  '5 million points: zoom in for markers': '5 Millionen Punkte: hineinzoomen für Marker',
   'Box and violin': 'Box und Violine',
   Normal: 'Normal',
   Skewed: 'Schief',

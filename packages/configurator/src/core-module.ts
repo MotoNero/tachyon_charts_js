@@ -91,7 +91,13 @@ const scatter: ChartTypeInfo = {
     { name: 'size', label: 'Size', kind: 'number', default: 4, minimum: 1, maximum: 30 },
     { name: 'marker', label: 'Marker', kind: 'choice', default: 'Circle', choices: markers },
     color,
-    { name: 'density', label: 'Density colors', kind: 'flag', default: false },
+    {
+      name: 'density',
+      label: 'Density colors',
+      kind: 'flag',
+      default: false,
+      description: 'Colors by how many points lie close together.',
+    },
     {
       name: 'densityColormap',
       label: 'Colormap of the density',
@@ -115,6 +121,9 @@ const scatter: ChartTypeInfo = {
     const border = colorCode(values, 'borderColor');
     if (border !== undefined || thickness !== 1) {
       code += `.border(${border ?? rgba({ r: 20, g: 50, b: 70, a: 255 })}, ${num(thickness)})`;
+    }
+    if (flagOf(values, 'density', false)) {
+      code += `.density(1, ${str(textOf(values, 'densityColormap', 'Viridis'))})`;
     }
     return `c.addScatter(${data}, (s) => ${code});`;
   },

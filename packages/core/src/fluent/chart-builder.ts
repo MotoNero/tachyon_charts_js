@@ -64,6 +64,8 @@ export interface AxisDefinition {
   readonly logFloor?: number;
   /** The name of the built-in colormap of a color axis. */
   readonly colormap?: string;
+  /** Of a color axis: whether the colors run over the logarithm of the values. */
+  readonly isLogarithmic?: boolean;
   /** The ranges a numeric axis leaves out. */
   readonly breaks?: readonly DoubleRange[];
   /** The intervals a time axis leaves out. */
@@ -106,6 +108,16 @@ export interface LineDefinition extends SeriesDefinitionBase {
   readonly showsValues?: boolean;
 }
 
+/** The density map of a scatter. */
+export interface ScatterDensityDefinition {
+  /** The visible points per pixel from which the density shows. */
+  readonly threshold: number;
+  /** The name of the built-in colormap. */
+  readonly colormap: string;
+  /** Whether the colors run over the logarithm of the counts; pixels without points then show the plot. */
+  readonly isLogarithmic: boolean;
+}
+
 /** The description of markers. */
 export interface ScatterDefinition extends SeriesDefinitionBase {
   /** Marks markers. */
@@ -120,6 +132,8 @@ export interface ScatterDefinition extends SeriesDefinitionBase {
   readonly size: number;
   /** Diameters per point in device-independent units. */
   readonly pointSizes?: ArrayLike<number>;
+  /** The density map of a plot full of points, with a color axis of its own beside the plot. */
+  readonly density?: ScatterDensityDefinition;
   /** Fill colors per point. */
   readonly pointColors?: readonly Rgba8[];
   /** The color of the marker border. */
@@ -184,11 +198,12 @@ export class ChartDefinition {
    */
   build(textEngine: TextEngine): BuiltChart {
     const turned = this.isXDown;
+    const yDefinitions = [...this.yAxes, ...this.densityAxes()];
     const xAxes = this.xAxes.map((axis) => createAxis(turned ? turnedAxis(axis) : axis, turned ? 'left' : 'bottom'));
-    const yAxes = this.yAxes.map((axis) => createAxis(turned ? turnedAxis(axis) : axis, turned ? 'bottom' : 'left'));
+    const yAxes = yDefinitions.map((axis) => createAxis(turned ? turnedAxis(axis) : axis, turned ? 'bottom' : 'left'));
     const surface = turned
       ? this.turnedSurface(xAxes, yAxes, textEngine)
-      : new ChartSurface(xAxes, this.panes(yAxes), textEngine);
+      : new ChartSurface(xAxes, panesOf(yDefinitions, yAxes), textEngine);
     surface.title = this.title;
     surface.titleFont = this.titleFont;
     surface.axisFont = this.axisFont;
@@ -197,6 +212,15 @@ export class ChartDefinition {
       const x = find(xAxes, description.xAxisId, 'X');
       const y = find(yAxes, description.yAxisId, 'Y');
       const series = createSeries(description, x, y, (id) => find([...xAxes, ...yAxes], id, 'X or Y'));
+      if (description.kind === 'scatter' && description.density && series instanceof ScatterSeries) {
+        const density = find(yAxes, densityAxisId(this.series.indexOf(description)), 'color') as ColorAxis;
+        if (description.density.isLogarithmic) {
+          // Pixels without points lie below the counts and show the plot.
+          density.belowColor = { r: 0, g: 0, b: 0, a: 0 };
+        }
+        series.densityAxis = density;
+        series.densityThreshold = description.density.threshold;
+      }
       // A series made by a factory may name itself; a name from the description wins.
       if (description.name !== undefined) {
         series.name = description.name;
@@ -227,23 +251,47 @@ export class ChartDefinition {
     return surface;
   }
 
-  // Vertical axes go into the pane they name, from the top.
-  private panes(yAxes: readonly Axis[]): LayoutPane[] {
-    const count = this.yAxes.length === 0 ? 1 : Math.max(...this.yAxes.map((axis) => axis.pane)) + 1;
-    const panes: LayoutPane[] = [];
-    for (let pane = 0; pane < count; pane++) {
-      const axes: Axis[] = [];
-      let weight = 1;
-      this.yAxes.forEach((axis, i) => {
-        if (axis.pane === pane) {
-          axes.push(yAxes[i] as Axis);
-          weight = axis.paneWeight;
-        }
+  // The color axes of the scatters with a density, each in the pane of the Y axis of its series.
+  private densityAxes(): AxisDefinition[] {
+    const axes: AxisDefinition[] = [];
+    this.series.forEach((description, index) => {
+      if (description.kind !== 'scatter' || !description.density) {
+        return;
+      }
+      const yAxis = this.yAxes.find((axis) => axis.id === description.yAxisId) ?? this.yAxes[0];
+      const base = new AxisBuilder(densityAxisId(index)).color(description.density.colormap).definition;
+      axes.push({
+        ...base,
+        pane: yAxis?.pane ?? 0,
+        paneWeight: yAxis?.paneWeight ?? 1,
+        isLogarithmic: description.density.isLogarithmic,
       });
-      panes.push({ axes, weight });
-    }
-    return panes;
+    });
+    return axes;
   }
+}
+
+// The identifier of the color axis of the density of the series at an index.
+function densityAxisId(index: number): string {
+  return `density${String(index)}`;
+}
+
+// Vertical axes go into the pane they name, from the top.
+function panesOf(definitions: readonly AxisDefinition[], yAxes: readonly Axis[]): LayoutPane[] {
+  const count = definitions.length === 0 ? 1 : Math.max(...definitions.map((axis) => axis.pane)) + 1;
+  const panes: LayoutPane[] = [];
+  for (let pane = 0; pane < count; pane++) {
+    const axes: Axis[] = [];
+    let weight = 1;
+    definitions.forEach((axis, i) => {
+      if (axis.pane === pane) {
+        axes.push(yAxes[i] as Axis);
+        weight = axis.paneWeight;
+      }
+    });
+    panes.push({ axes, weight });
+  }
+  return panes;
 }
 
 // A position turns with the chart: the bottom becomes the left side, the left side the bottom; top and right alike. A
@@ -281,6 +329,7 @@ function createAxis(definition: AxisDefinition, fallback: AxisPosition): Axis {
       // Beside the plot, on the right unless the definition says left.
       const color = new ColorAxis(definition.id, definition.position ?? 'right');
       color.colormap = Colormap.builtIn(definition.colormap ?? 'Viridis');
+      color.isLogarithmic = definition.isLogarithmic ?? false;
       axis = color;
       break;
     }
@@ -635,6 +684,21 @@ export class ScatterBuilder {
   /** The border of the markers: color and width in device-independent units. */
   border(color: Rgba8, thickness: number): this {
     return this.change({ borderColor: color, borderThickness: thickness });
+  }
+
+  /**
+   * A density map when the plot is full of points: the points counted per pixel in the colors of a color axis beside
+   * the plot, markers again when a zoom leaves fewer than `threshold` points per pixel.
+   * @param threshold - The visible points per pixel from which the density shows; 1 by default.
+   * @param colormap - The name of a built-in colormap; Viridis by default.
+   * @param isLogarithmic - Whether the colors run over the logarithm of the counts.
+   * @throws RangeError when the threshold is not positive.
+   */
+  density(threshold = 1, colormap = 'Viridis', isLogarithmic = false): this {
+    if (!Number.isFinite(threshold) || threshold <= 0) {
+      throw new RangeError(`The threshold must be positive, not ${String(threshold)}.`);
+    }
+    return this.change({ density: { threshold, colormap, isLogarithmic } });
   }
 
   private change(part: Partial<ScatterDefinition>): this {

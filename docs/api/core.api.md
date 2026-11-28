@@ -231,6 +231,7 @@ export interface AxisDefinition {
     readonly isAutoRange: boolean;
     readonly isHidden: boolean;
     readonly isInverted: boolean;
+    readonly isLogarithmic?: boolean;
     readonly kind: AxisKind;
     readonly labelRotation: number;
     readonly limits?: DoubleRange;
@@ -2894,6 +2895,7 @@ export class ScatterBuilder {
     border(color: Rgba8, thickness: number): this;
     colors(colors: readonly Rgba8[]): this;
     get definition(): ScatterDefinition;
+    density(threshold?: number, colormap?: string, isLogarithmic?: boolean): this;
     fill(color: Rgba8): this;
     marker(shape: MarkerShape): this;
     name(name: string): this;
@@ -2908,6 +2910,7 @@ export interface ScatterDefinition extends SeriesDefinitionBase {
     readonly borderColor: Rgba8;
     readonly borderThickness: number;
     readonly color: Rgba8;
+    readonly density?: ScatterDensityDefinition;
     readonly kind: 'scatter';
     readonly pointColors?: readonly Rgba8[];
     readonly pointSizes?: ArrayLike<number>;
@@ -2915,6 +2918,16 @@ export interface ScatterDefinition extends SeriesDefinitionBase {
     readonly size: number;
     readonly source: PointSource;
 }
+
+// @public
+export interface ScatterDensityDefinition {
+    readonly colormap: string;
+    readonly isLogarithmic: boolean;
+    readonly threshold: number;
+}
+
+// @public
+export type ScatterMode = 'auto' | 'markers' | 'density';
 
 // @public
 export class ScatterSeries extends ChartSeries {
@@ -2929,17 +2942,26 @@ export class ScatterSeries extends ChartSeries {
     collectValueLabels(x: DoubleRange, y: DoubleRange, labels: ValueLabel[]): void;
     get color(): Rgba8;
     set color(value: Rgba8);
+    get colorAxis(): ColorAxis | undefined;
+    colorRange(): DoubleRange | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
+    get densityAxis(): ColorAxis | undefined;
+    set densityAxis(value: ColorAxis | undefined);
+    get densityThreshold(): number;
+    set densityThreshold(value: number);
     dispose(): void;
     draw(commands: CommandList, frame: SeriesFrame): void;
     get drawnPointCount(): number;
     findPoint(frame: SeriesFrame, pixelX: number, pixelY: number, maximumDistance: number, mode: HitTestMode): FoundPoint | undefined;
+    get isDensityActive(): boolean;
     latestValue(): number | undefined;
+    get mode(): ScatterMode;
+    set mode(value: ScatterMode);
     get pointColors(): readonly Rgba8[] | undefined;
     set pointColors(value: readonly Rgba8[] | undefined);
     get pointSizes(): ArrayLike<number> | undefined;
     set pointSizes(value: ArrayLike<number> | undefined);
-    prepare(device: RenderDevice): void;
+    prepare(device: RenderDevice, frame: SeriesFrame): void;
     readPoint(index: number): {
         x: number;
         y: number;
@@ -3059,6 +3081,7 @@ export class SeededRandom {
     nextInt(maxValue: number): number;
     nextInt64(maxValue: number): number;
     nextIntBetween(minValue: number, maxValue: number): number;
+    nextSingle(): number;
     shuffle(items: {
         [index: number]: number;
         readonly length: number;

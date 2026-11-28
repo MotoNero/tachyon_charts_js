@@ -721,6 +721,32 @@ builder
   .addSeries((x, y, axis) => new HeatmapSeries(data, x, y, axis('values') as ColorAxis));
 ```
 
+### Scatter density
+
+![50 million points in four clusters as a density map, counts on a logarithmic Inferno scale](docs/images/scatter-density.png)
+
+A `ScatterSeries` with a `densityAxis` turns from markers into a density map when the plot is full of points: the
+points are counted per pixel and drawn in the colors of the color axis. In the mode `auto` (the default) a sample of
+the points decides, from `densityThreshold` visible points per pixel; zoomed in far enough, the markers come back, so
+that single points stay visible. `mode` set to `markers` or `density` keeps one of both. The counting runs again only
+when the data or the view changed.
+
+```ts
+import { ColorAxis, ScatterSeries } from '@tachyon-charts/core';
+
+builder
+  .yAxis((a) => a.numeric('y'))
+  .yAxis((a) => a.color('Inferno', 'density'))
+  .addSeries((x, y, axis) => {
+    const series = new ScatterSeries(points, x, y);
+    const density = axis('density') as ColorAxis;
+    density.isLogarithmic = true;
+    density.belowColor = { r: 0, g: 0, b: 0, a: 0 };
+    series.densityAxis = density;
+    return series;
+  });
+```
+
 ### Spectrograms
 
 ![A spectrogram of a sweeping tone with an overtone and pauses, in the colormap Plasma](docs/images/spectrogram.png)
