@@ -22,10 +22,10 @@ export interface AnnotationSpec {
 }
 
 // @public
-export function applyChartSpec(spec: ChartSpec, catalog: ChartCatalog, chart: ChartBuilder, running?: (() => void)[]): ChartBuilder;
+export function applyChartSpec(spec: ChartSpec, catalog: ChartCatalog, chart: ChartBuilder, running?: (() => void)[]): Promise<ChartBuilder>;
 
 // @public
-export function applyChartSpecs(spec: ChartSpec, catalog: ChartCatalog, running?: (() => void)[], chart?: ChartBuilder): DescribedCharts;
+export function applyChartSpecs(spec: ChartSpec, catalog: ChartCatalog, running?: (() => void)[], chart?: ChartBuilder): Promise<DescribedCharts>;
 
 // @public
 export function axesOf(spec: ChartSpec, series: SeriesSpec): SeriesAxes;
@@ -163,10 +163,12 @@ export class CodeWriter {
     constructor(
     language: CodeLanguage);
     as(expression: string, type: string): string;
+    awaits(): void;
     helper(name: string, code: string): string;
     helperCode(): string[];
     importedNames(): ReadonlyMap<string, ReadonlySet<string>>;
     importLines(): string[];
+    get isAsync(): boolean;
     get isLive(): boolean;
     readonly language: CodeLanguage;
     parameter(name: string, annotation: string): string;
@@ -215,6 +217,9 @@ export const geoModule: ChartModule;
 
 // @public
 export function identifier(text: string): string;
+
+// @public
+export const largeModule: ChartModule;
 
 // @public
 export interface LegendSpec {
@@ -282,6 +287,7 @@ export interface SampleInfo {
     readonly defaultCount: number;
     readonly hasCount?: boolean;
     readonly id: string;
+    readonly isAsync?: boolean;
     readonly maximumCount?: number;
     readonly minimumCount?: number;
     readonly name: string;

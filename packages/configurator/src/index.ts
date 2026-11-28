@@ -45,6 +45,7 @@ export { coreModule } from './core-module';
 export { medicalModule } from './medical-module';
 export { threeDModule } from './three-d-module';
 export { geoModule } from './geo-module';
+export { largeModule } from './large-module';
 export {
   ChartSpecProblem,
   applyChartSpec,

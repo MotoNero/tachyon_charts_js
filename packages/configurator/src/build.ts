@@ -91,10 +91,33 @@ function sampleFunction(writer: CodeWriter, sample: SampleInfo): string {
     .split('\n')
     .map((line) => `  ${line}`)
     .join('\n');
+  if (sample.isAsync === true) {
+    writer.awaits();
+    return writer.helper(
+      name,
+      `// ${sample.name}.\nasync function ${name}(${parameter})${writer.type(`Promise<${sample.returns}>`)} {\n${body}\n}`,
+    );
+  }
   return writer.helper(
     name,
     `// ${sample.name}.\nfunction ${name}(${parameter})${writer.type(sample.returns)} {\n${body}\n}`,
   );
+}
+
+// The call of the function of a sample: awaited when it is async.
+function sampleCall(sample: SampleInfo, call: string): string {
+  return sample.isAsync === true ? `await ${call}` : call;
+}
+
+// The start of a function the code exports: `async` when the code awaits data, with the promised type for TypeScript.
+function exported(writer: CodeWriter, name: string, parameters: string, result: string): string {
+  const returns =
+    result.length === 0 || writer.language === 'javascript'
+      ? ''
+      : writer.isAsync
+        ? `: Promise<${result}>`
+        : `: ${result}`;
+  return `export ${writer.isAsync ? 'async ' : ''}function ${name}(${parameters})${returns} {`;
 }
 
 function axisCode(writer: CodeWriter, spec: AxisSpec, opposite: 'top' | 'right'): string {
@@ -193,7 +216,9 @@ function describeViews(
   }
   const make = sampleFunction(writer, sample);
   const data = `${make}Data`;
-  const lines = [`const ${data} = ${make}(${sample.hasCount === false ? '' : num(series.data.count)});`];
+  const lines = [
+    `const ${data} = ${sampleCall(sample, `${make}(${sample.hasCount === false ? '' : num(series.data.count)})`)};`,
+  ];
   const setup = type.code(writer, series, data, axesOf(spec, series), 0);
   if (setup.length > 0) {
     lines.push(setup);
@@ -218,9 +243,9 @@ function describeViews(
   );
   const columns = Math.max(1, type.columns?.(series, views.length) ?? Math.min(2, views.length));
   const running = writer.isLive ? `${writer.parameter('running', '(() => void)[]')} = []` : '';
-  const result = language === 'typescript' ? `: { charts: ${builder}[]; columns: number }` : '';
+  const result = language === 'typescript' ? `{ charts: ${builder}[]; columns: number }` : '';
   return [
-    `export function describeCharts(${running})${result} {`,
+    exported(writer, 'describeCharts', running, result),
     ...[...lines, ...functions].flatMap((line) => line.split('\n')).map((line) => `  ${line}`),
     '  return {',
     `    columns: ${String(columns)},`,
@@ -349,7 +374,7 @@ function chartParts(
         names.taken.set(make, times);
         name = `${make}Data${times === 1 ? '' : String(times)}`;
         names.made.set(key, name);
-        data.push(`const ${name} = ${key};`);
+        data.push(`const ${name} = ${sampleCall(sample, key)};`);
       }
     }
     dataNames.push(name);
@@ -451,7 +476,7 @@ function describeLinked(spec: ChartSpec, catalog: ChartCatalog, writer: CodeWrit
   }
   const columns = spec.overview && spec.charts.length === 0 ? 1 : Math.max(1, spec.columns);
   const running = writer.isLive ? `${writer.parameter('running', '(() => void)[]')} = []` : '';
-  const result = language === 'typescript' ? `: { charts: ${builder}[]; columns: number }` : '';
+  const result = language === 'typescript' ? `{ charts: ${builder}[]; columns: number }` : '';
   const functions = charts.flatMap(({ name, parts }) => [
     `// The chart ${name}.`,
     `const describe${name} = (${writer.parameter('c', builder)})${writer.type(builder)} => {`,
@@ -459,7 +484,7 @@ function describeLinked(spec: ChartSpec, catalog: ChartCatalog, writer: CodeWrit
     '};',
   ]);
   return [
-    `export function describeCharts(${running})${result} {`,
+    exported(writer, 'describeCharts', running, result),
     ...indented([...charts.flatMap(({ parts }) => parts.data), ...functions]),
     '  return {',
     `    columns: ${String(columns)},`,
@@ -485,10 +510,7 @@ function describeChart(spec: ChartSpec, catalog: ChartCatalog, language: CodeLan
   const parts = chartParts(spec, catalog, writer, { taken: new Map(), made: new Map() });
   const builder = writer.useType('ChartBuilder');
   const running = writer.isLive ? `, ${writer.parameter('running', '(() => void)[]')} = []` : '';
-  const signature =
-    language === 'typescript'
-      ? `export function describeChart(c: ${builder}${running}): ${builder} {`
-      : `export function describeChart(c${running}) {`;
+  const signature = exported(writer, 'describeChart', `${writer.parameter('c', builder)}${running}`, builder);
   const describe = [signature, ...indented([...parts.data, ...parts.body, 'return c;']), '}'].join('\n');
   return { writer, describe, several: false };
 }
@@ -505,12 +527,12 @@ export function chartCode(spec: ChartSpec, catalog: ChartCatalog, language: Code
       ? [
           '// Shows the charts in <tachyon-chart> elements of the page, in a grid of `columns` columns:',
           "// const elements = document.querySelectorAll('tachyon-chart');",
-          '// describeCharts().charts.forEach((chart, i) => { elements[i].chart = chart; });',
+          `// (${writer.isAsync ? 'await ' : ''}describeCharts()).charts.forEach((chart, i) => { elements[i].chart = chart; });`,
         ]
       : [
           '// Shows the chart in a <tachyon-chart> element of the page:',
           "// const element = document.querySelector('tachyon-chart');",
-          '// element.chart = describeChart(new ChartBuilder());',
+          `// element.chart = ${writer.isAsync ? 'await ' : ''}describeChart(new ChartBuilder());`,
         ]),
     ...(writer.isLive
       ? ['// Live data keep coming until the functions in the list `running`, given as last argument, are called.']
@@ -541,12 +563,12 @@ export interface DescribedCharts {
  * that stops it into `running`.
  * @throws ChartSpecProblem when a type, a sample or an interaction of the description is unknown.
  */
-export function applyChartSpecs(
+export async function applyChartSpecs(
   spec: ChartSpec,
   catalog: ChartCatalog,
   running: (() => void)[] = [],
   chart: ChartBuilder = new ChartBuilder(),
-): DescribedCharts {
+): Promise<DescribedCharts> {
   const { writer, describe, several } = describeChart(spec, catalog, 'javascript');
   const names: string[] = [];
   const values: unknown[] = [];
@@ -567,8 +589,8 @@ export function applyChartSpecs(
   const make = new Function(...names, body) as (...args: unknown[]) => (...args: unknown[]) => unknown;
   const described = make(...values);
   return several
-    ? (described(running) as DescribedCharts)
-    : { charts: [described(chart, running) as ChartBuilder], columns: 1 };
+    ? ((await described(running)) as DescribedCharts)
+    : { charts: [(await described(chart, running)) as ChartBuilder], columns: 1 };
 }
 
 /**
@@ -576,11 +598,11 @@ export function applyChartSpecs(
  * first, see {@link applyChartSpecs}.
  * @throws ChartSpecProblem when a type, a sample or an interaction of the description is unknown.
  */
-export function applyChartSpec(
+export async function applyChartSpec(
   spec: ChartSpec,
   catalog: ChartCatalog,
   chart: ChartBuilder,
   running: (() => void)[] = [],
-): ChartBuilder {
-  return applyChartSpecs(spec, catalog, running, chart).charts[0] ?? chart;
+): Promise<ChartBuilder> {
+  return (await applyChartSpecs(spec, catalog, running, chart)).charts[0] ?? chart;
 }

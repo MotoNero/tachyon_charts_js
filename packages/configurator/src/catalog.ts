@@ -144,6 +144,11 @@ export interface SampleInfo {
   readonly maximumCount?: number;
   /** Whether the count changes the data. */
   readonly hasCount?: boolean;
+  /**
+   * Whether the body awaits, as for a file it writes or opens: the function is then `async`, and so is
+   * `describeChart` of the code.
+   */
+  readonly isAsync?: boolean;
   /** Whether series of the same sample and count share one set of data, as the channels of one bus do. */
   readonly shared?: boolean;
 }

@@ -9,6 +9,7 @@ import {
   medicalModule,
   threeDModule,
   geoModule,
+  largeModule,
   newChartSpec,
   readChartSpec,
   writeChartSpec,
@@ -25,7 +26,7 @@ import icon from '../../../shared/logo/tachyon-charts-avatar-dark-32.png?url';
 
 defineTachyonChart();
 
-const catalog = new ChartCatalog([coreModule, medicalModule, threeDModule, geoModule]);
+const catalog = new ChartCatalog([coreModule, medicalModule, threeDModule, geoModule, largeModule]);
 const themes = ['TachyonDark', 'TachyonLight', 'Instrument', 'Paper', 'Signal', 'Neon', 'HighContrast'];
 
 const element = (id: string): HTMLElement => {
@@ -301,7 +302,7 @@ function refresh(): void {
   catalog.load(spec).then(
     () => {
       if (ticket === shown) {
-        show();
+        void show(ticket);
       }
     },
     (error: unknown) => {
@@ -310,8 +311,9 @@ function refresh(): void {
   );
 }
 
-// The chart and its code, once the packages of its modules have arrived.
-function show(): void {
+// The chart and its code, once the packages of its modules have arrived; data from a file arrive later still, and a
+// newer description wins over an older one that is still loading.
+async function show(ticket: number): Promise<void> {
   try {
     code = chartCode(spec, catalog, language.value as CodeLanguage);
     codeView.textContent = code;
@@ -320,7 +322,15 @@ function show(): void {
     for (const stop of running.splice(0)) {
       stop();
     }
-    const described = applyChartSpecs(spec, catalog, running, new ChartBuilder());
+    const loading: (() => void)[] = [];
+    const described = await applyChartSpecs(spec, catalog, loading, new ChartBuilder());
+    if (ticket !== shown) {
+      for (const stop of loading) {
+        stop();
+      }
+      return;
+    }
+    running.push(...loading);
     const [first] = described.charts;
     if (described.charts.length === 1 && first) {
       chart.hidden = false;

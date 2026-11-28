@@ -11,6 +11,7 @@ export class CodeWriter {
   private readonly typeImports = new Map<string, Set<string>>();
   private readonly helpers = new Map<string, string>();
   private live = false;
+  private waits = false;
 
   /** @param language - The language of the code. */
   constructor(
@@ -65,6 +66,16 @@ export class CodeWriter {
   /** Whether the code starts something that keeps running. */
   get isLive(): boolean {
     return this.live;
+  }
+
+  /** Marks the code as awaiting data, such as a file; `describeChart` then is `async`. */
+  awaits(): void {
+    this.waits = true;
+  }
+
+  /** Whether the code awaits data. */
+  get isAsync(): boolean {
+    return this.waits;
   }
 
   /** A parameter with its type for TypeScript, such as `count: number`; the name alone for JavaScript. */
