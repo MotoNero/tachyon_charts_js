@@ -7,6 +7,7 @@ import { SelectionArea, type HitResult, type HitTestMode } from '../hit-testing/
 import type { Point } from '../input/primitives';
 import { OverlayCanvas, type ChartOverlay } from '../overlays/chart-overlay';
 import { drawAxisBreaks, hasAxisBreaks } from '../overlays/axis-break-marks';
+import { DiagnosticsOverlay, now } from '../overlays/diagnostics';
 import { drawContourLabels, hasContourLabels } from '../overlays/contour-labels';
 import { drawLastValues, drawValueLabels, hasLastValues, hasValueLabels } from '../overlays/value-marks';
 import { chartText } from '../locale/culture';
@@ -110,6 +111,8 @@ export class ChartSurface {
   private invalidated = true;
   private framesDrawn = 0;
   private drawnPoints = 0;
+  private diagnostics: DiagnosticsOverlay | undefined;
+  private frameStart = 0;
   private renderedStructure = -1;
   private renderedAxes = -1;
   private renderedSeries = -1;
@@ -267,6 +270,28 @@ export class ChartSurface {
   /** The points the series drew in the last frame. */
   get drawnPointCount(): number {
     return this.drawnPoints;
+  }
+
+  /**
+   * Whether the chart shows its diagnostics in the corner of the plot: frames per second, frame times, draw calls,
+   * points and uploads, four times a second anew. The key F12 switches them with a {@link DiagnosticsModifier}.
+   */
+  get showDiagnostics(): boolean {
+    return this.diagnostics !== undefined;
+  }
+
+  set showDiagnostics(value: boolean) {
+    if (value === this.showDiagnostics) {
+      return;
+    }
+    if (value) {
+      this.frameStart = now();
+      this.diagnostics = new DiagnosticsOverlay(this);
+      this.addOverlay(this.diagnostics);
+    } else if (this.diagnostics) {
+      this.removeOverlay(this.diagnostics);
+      this.diagnostics = undefined;
+    }
   }
 
   /**
@@ -479,6 +504,9 @@ export class ChartSurface {
 
   /** The first step of a frame: versions, snapshots, axes and layout. */
   beginRender(device: RenderDevice, target: RenderTarget): void {
+    if (this.diagnostics) {
+      this.frameStart = now();
+    }
     this.memberOf?.onFrameStarting(this);
     // The versions come first: a change during the frame then leads to another frame, none gets lost.
     this.invalidated = false;
@@ -575,6 +603,13 @@ export class ChartSurface {
       frame.submit();
       this.drawnPoints = points;
       this.framesDrawn++;
+      this.diagnostics?.record(
+        this.frameStart,
+        now() - this.frameStart,
+        device.drawCallCount,
+        device.uploadedByteCount,
+        device.capabilities.backendName,
+      );
     } finally {
       frame.dispose();
     }

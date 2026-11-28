@@ -980,6 +980,13 @@ pipeline.add(new CrosshairModifier());
 bindChartInput(canvas, pipeline);
 ```
 
+![The live chart with its diagnostics in the corner: frames per second, frame times, draw calls, points and uploads](docs/images/diagnostics.png)
+
+`DiagnosticsModifier` shows the numbers of the frames in the corner of the plot with F12, as in the .NET version:
+frames per second, the median and the 99th percentile of the time between frames, the time of the CPU, draw calls,
+points drawn and in the data, the bytes uploaded per frame and the backend; `chart.showDiagnostics` switches them from
+code. The showroom page "Live chart (interactive)" has them.
+
 ## Selecting and measuring
 
 ![Points of a scatter chart marked inside a lasso](docs/images/selection.png)

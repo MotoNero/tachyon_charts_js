@@ -128,6 +128,7 @@ export class AreaSeries extends RibbonSeries {
         y: number;
     } | undefined;
     readonly source: PointSource;
+    get sourcePointCount(): number;
     get version(): number;
 }
 
@@ -624,6 +625,7 @@ export class ChartInteraction {
     redo(): void;
     run(change: () => void): void;
     showZoomRectangle(area: DipRect | undefined): void;
+    toggleDiagnostics(): void;
     undo(): void;
     xValueAt(position: Point): number;
     zoom(pane: PaneHit, position: Point, factor: number, direction: ChartDirection): void;
@@ -770,6 +772,8 @@ export class ChartSurface {
     // @internal
     setGroup(group: SurfaceGroup | undefined): void;
     setPlotInsets(left: number, right: number): void;
+    get showDiagnostics(): boolean;
+    set showDiagnostics(value: boolean);
     get style(): ChartSurfaceStyle;
     set style(value: ChartSurfaceStyle);
     get theme(): ThemeDocument | undefined;
@@ -1139,6 +1143,31 @@ export interface DeviceCapabilities {
 // @public
 export class DeviceLostError extends Error {
     constructor(message?: string);
+}
+
+// @public
+export interface DiagnosedChart {
+    readonly drawnPointCount: number;
+    readonly series: readonly {
+        readonly sourcePointCount: number;
+    }[];
+}
+
+// @public
+export class DiagnosticsModifier extends ChartModifier {
+    constructor();
+    key: KeyBinding;
+    onKey(input: KeyInputEvent): ModifierResult;
+}
+
+// @public
+export class DiagnosticsOverlay extends ChartOverlay {
+    constructor(chart: DiagnosedChart);
+    draw(canvas: OverlayCanvas): void;
+    get lines(): readonly string[];
+    // @internal
+    record(start: number, cpu: number, drawCallsSoFar: number, uploadsSoFar: number, backend: string): void;
+    get version(): number;
 }
 
 // @public
@@ -1902,6 +1931,7 @@ export class LineSeries extends ChartSeries {
     get resampling(): ResamplingMode;
     set resampling(value: ResamplingMode);
     readonly source: PointSource;
+    get sourcePointCount(): number;
     get thickness(): number;
     set thickness(value: number);
     get version(): number;
@@ -2972,6 +3002,7 @@ export class ScatterSeries extends ChartSeries {
     get size(): number;
     set size(value: number);
     readonly source: PointSource;
+    get sourcePointCount(): number;
     takeSnapshot(): void;
     get version(): number;
 }

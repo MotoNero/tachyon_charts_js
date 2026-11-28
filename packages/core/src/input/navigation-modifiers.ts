@@ -408,3 +408,22 @@ export class KeyboardNavigationModifier extends ChartModifier {
     }
   }
 }
+
+/** Shows the diagnostics of the chart with a key, F12 by default, as DiagnosticsModifier of the .NET version. */
+export class DiagnosticsModifier extends ChartModifier {
+  /** The key that shows and hides the diagnostics. */
+  key: KeyBinding = { key: 'F12' };
+
+  constructor() {
+    super(0);
+  }
+
+  /** {@inheritDoc ChartModifier.onKey} */
+  override onKey(input: KeyInputEvent): ModifierResult {
+    if (!matchesKey(this.key, input) || input.isRepeat || !this.interaction) {
+      return 'ignored';
+    }
+    this.interaction.toggleDiagnostics();
+    return 'handled';
+  }
+}

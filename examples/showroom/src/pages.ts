@@ -37,6 +37,7 @@ import {
   TernaryGridOverlay,
   TernarySeries,
   ZoomPanModifier,
+  DiagnosticsModifier,
   HeatmapData,
   HeatmapSeries,
   SpectrogramData,
@@ -259,7 +260,7 @@ function liveChartPage(): Page {
     id: 'live-chart',
     name: 'Live chart (interactive)',
     group: 'Interactive',
-    hint: 'Wheel: zoom | Drag: pan | Ctrl+drag: zoom into a rectangle | Shift+drag: select points | Alt+drag: measure | Double click: all',
+    hint: 'Wheel: zoom | Drag: pan | Ctrl+drag: zoom into a rectangle | Shift+drag: select points | Alt+drag: measure | Double click: all | F12: diagnostics',
     configure: (c) => {
       c.title(t('Live: 50,000 points per second'))
         .xAxis((a) => a.numeric('x').title(t('Time in s')).autoRange())
@@ -275,6 +276,7 @@ function liveChartPage(): Page {
         .addModifier(() => new KeyboardNavigationModifier())
         .addModifier(() => new SelectionModifier())
         .addModifier(() => new MeasureCursorModifier())
+        .addModifier(() => new DiagnosticsModifier())
         .group('live-chart');
     },
     start: () => {

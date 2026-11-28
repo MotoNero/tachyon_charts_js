@@ -3,6 +3,7 @@ export { CrosshairModifier, RolloverModifier, TooltipModifier, type TooltipData 
 export { ChartModifier, ModifierPipeline, type InputCapture, type ModifierResult } from './modifier-pipeline';
 export {
   AxisDragModifier,
+  DiagnosticsModifier,
   KeyboardNavigationModifier,
   RubberBandZoomModifier,
   ZoomPanModifier,

@@ -354,6 +354,11 @@ export class AreaSeries extends RibbonSeries {
     collectSourcePoints(this.source, originOf(this.xAxis), frame, area, indices);
   }
 
+  /** {@inheritDoc ChartSeries.sourcePointCount} */
+  override get sourcePointCount(): number {
+    return this.source.metadata.count;
+  }
+
   /** {@inheritDoc ChartSeries.readPoint} */
   override readPoint(index: number): { x: number; y: number } | undefined {
     return readSourcePoint(this.source, originOf(this.xAxis), index);

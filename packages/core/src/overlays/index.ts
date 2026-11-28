@@ -25,6 +25,7 @@ export {
 } from './annotations';
 export { AnnotationEditModifier } from './annotation-edit';
 export { LoadingOverlay, RefiningOverlay } from './progress';
+export { DiagnosticsOverlay, type DiagnosedChart } from './diagnostics';
 export {
   Drawing,
   DrawingLayer,

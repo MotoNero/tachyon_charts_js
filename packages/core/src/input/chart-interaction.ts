@@ -187,6 +187,13 @@ export class ChartInteraction {
     this.dispatch(change);
   }
 
+  /** Shows the diagnostics of the chart, or hides them when shown; see {@link ChartSurface.showDiagnostics}. */
+  toggleDiagnostics(): void {
+    this.run(() => {
+      this.chart.showDiagnostics = !this.chart.showDiagnostics;
+    });
+  }
+
   /** The pane under a position, `undefined` outside all panes or before the first frame. */
   hitPane(position: Point): PaneHit | undefined {
     const layout = this.chart.currentLayout;

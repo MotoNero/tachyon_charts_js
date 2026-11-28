@@ -465,6 +465,7 @@ const modifiers: readonly ModifierInfo[] = [
   plainModifier('keyboard', 'Keyboard', 'KeyboardNavigationModifier'),
   plainModifier('legend', 'Legend', 'LegendModifier'),
   plainModifier('annotationedit', 'Edit annotations by mouse', 'AnnotationEditModifier'),
+  plainModifier('diagnostics', 'Diagnostics (F12)', 'DiagnosticsModifier'),
   {
     id: 'selection',
     name: 'Select points',
