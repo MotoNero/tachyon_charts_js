@@ -476,6 +476,8 @@ export class FileRasterSeries extends RasterSeries {
     readonly raster: LargeRaster;
     get refiningProgress(): number | undefined;
     get region(): RasterRegion | undefined;
+    get rowsAlongX(): boolean;
+    set rowsAlongX(value: boolean);
     get valueRange(): DoubleRange_2;
     set valueRange(value: DoubleRange_2);
     get version(): number;

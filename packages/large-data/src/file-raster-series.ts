@@ -14,6 +14,7 @@ export class FileRasterSeries extends RasterSeries {
   private pending: RasterRegion | undefined;
   private ranged = false;
   private wish: RasterRegion | undefined;
+  private along = false;
 
   /**
    * @param raster - The raster it draws.
@@ -27,6 +28,22 @@ export class FileRasterSeries extends RasterSeries {
     yAxis: Axis,
   ) {
     super(xAxis, yAxis);
+  }
+
+  /**
+   * Whether the rows of the file run along the X axis, as the rows of a spectrogram written over time: the columns of
+   * the file then stand along Y. False by default.
+   */
+  get rowsAlongX(): boolean {
+    return this.along;
+  }
+
+  set rowsAlongX(value: boolean) {
+    if (value !== this.along) {
+      this.along = value;
+      // The loaded region stands the other way now; the next frame reads anew.
+      this.loaded = undefined;
+    }
   }
 
   /** {@inheritDoc @tachyon-charts/core#ChartSeries.refiningProgress} */
@@ -63,7 +80,8 @@ export class FileRasterSeries extends RasterSeries {
   /** {@inheritDoc @tachyon-charts/core#RasterSeries.dataRange} */
   override dataRange(axis: 'x' | 'y'): DoubleRange | undefined {
     const raster = this.raster;
-    return axis === 'x'
+    const columns = axis === 'x' ? !this.along : this.along;
+    return columns
       ? new DoubleRange(raster.xStart, raster.xStart + raster.width * raster.xStep)
       : new DoubleRange(raster.yStart, raster.yStart + raster.height * raster.yStep);
   }
@@ -89,8 +107,11 @@ export class FileRasterSeries extends RasterSeries {
   // not ready or the view misses the raster.
   private wanted(frame: SeriesFrame): RasterRegion | undefined {
     const raster = this.raster;
-    const x = this.xAxis.visibleRange;
-    const y = this.yAxis.visibleRange;
+    // The ranges and pixels along the columns (x) and the rows (y) of the file.
+    const x = this.along ? this.yAxis.visibleRange : this.xAxis.visibleRange;
+    const y = this.along ? this.xAxis.visibleRange : this.yAxis.visibleRange;
+    const across = this.along ? frame.bounds.height : frame.bounds.width;
+    const down = this.along ? frame.bounds.width : frame.bounds.height;
     const width = raster.width * raster.xStep;
     const height = raster.height * raster.yStep;
     const fx0 = Math.max(0, (Math.min(x.min, x.max) - raster.xStart) / width);
@@ -100,14 +121,8 @@ export class FileRasterSeries extends RasterSeries {
     if (!(fx1 > fx0 && fy1 > fy0)) {
       return undefined;
     }
-    const pixelsX = Math.max(
-      1,
-      frame.bounds.width * ((fx1 - fx0) / ((Math.max(x.min, x.max) - Math.min(x.min, x.max)) / width)),
-    );
-    const pixelsY = Math.max(
-      1,
-      frame.bounds.height * ((fy1 - fy0) / ((Math.max(y.min, y.max) - Math.min(y.min, y.max)) / height)),
-    );
+    const pixelsX = Math.max(1, across * ((fx1 - fx0) / ((Math.max(x.min, x.max) - Math.min(x.min, x.max)) / width)));
+    const pixelsY = Math.max(1, down * ((fy1 - fy0) / ((Math.max(y.min, y.max) - Math.min(y.min, y.max)) / height)));
     let level = 0;
     if (raster.isReady) {
       for (let candidate = raster.levels.length - 1; candidate > 0; candidate--) {
@@ -168,11 +183,21 @@ export class FileRasterSeries extends RasterSeries {
     const cellWidth = (raster.width * raster.xStep) / size.width;
     const cellHeight = (raster.height * raster.yStep) / size.height;
     this.loaded = region;
-    this.setValues(values, region.columns, region.rows, {
-      left: raster.xStart + region.column * cellWidth,
-      right: raster.xStart + (region.column + region.columns) * cellWidth,
-      bottom: raster.yStart + region.row * cellHeight,
-      top: raster.yStart + (region.row + region.rows) * cellHeight,
-    });
+    const left = raster.xStart + region.column * cellWidth;
+    const right = raster.xStart + (region.column + region.columns) * cellWidth;
+    const bottom = raster.yStart + region.row * cellHeight;
+    const top = raster.yStart + (region.row + region.rows) * cellHeight;
+    if (!this.along) {
+      this.setValues(values, region.columns, region.rows, { left, right, bottom, top });
+      return;
+    }
+    // Turned: a row of the file becomes a column of the picture, once per region read.
+    const turned = new Float32Array(values.length);
+    for (let row = 0; row < region.rows; row++) {
+      for (let column = 0; column < region.columns; column++) {
+        turned[row + column * region.rows] = values[column + row * region.columns] as number;
+      }
+    }
+    this.setValues(turned, region.rows, region.columns, { left: bottom, right: top, bottom: left, top: right });
   }
 }
