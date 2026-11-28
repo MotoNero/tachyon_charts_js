@@ -260,78 +260,13 @@ export class Scene3DSeries extends ChartSeries {
       return;
     }
     this.renderedKey = key;
-    // The height of the box follows the levels of a spectrum behind a waterfall, as its reference level changes.
-    for (const waterfall of this.scene.waterfalls) {
-      const display = waterfall.display;
-      const zAxis = this.scene.zAxis;
-      if (display) {
-        const levels = spectrumLevels(display);
-        if (zAxis.visibleRange.min !== levels.min || zAxis.visibleRange.max !== levels.max) {
-          zAxis.visibleRange = levels;
-        }
-      }
-    }
+    this.followSpectrumLevels();
     this.takeRanges();
     this.collectLines(theme);
-    for (const surface of this.scene.surfaces) {
-      this.updateSurface(surface);
-    }
-    for (const waterfall of this.scene.waterfalls) {
-      this.updateWaterfall(waterfall);
-    }
-    for (const bars of this.scene.bars) {
-      this.updateBars(bars);
-    }
-    const boxMap = new BoxMap(this.scene.xAxis, this.scene.yAxis, this.scene.zAxis);
-    for (const mesh of this.scene.meshes) {
-      this.uploadMesh(mesh);
-    }
-    for (const bubbles of this.scene.bubbles) {
-      this.uploadBubbles(bubbles, boxMap);
-    }
-    for (const pie of this.scene.pies) {
-      this.uploadPie(pie);
-    }
-    for (const cloud of this.scene.clouds) {
-      let loader = this.cloudLoaders.get(cloud);
-      if (!loader) {
-        loader = cloud.pages ? new PagedCloudLoader(cloud, cloud.pages) : new CloudLoader(cloud);
-        this.cloudLoaders.set(cloud, loader);
-      }
-      loader.load(this.scene, this.renderer as Renderer3D);
-      const octree = loader instanceof CloudLoader ? loader.octree : undefined;
-      if (octree) {
-        this.picker.addCloud(cloud, octree);
-      }
-    }
-    // Maps become meshes once.
-    for (const map of this.scene.maps) {
-      let mesh = this.mapMeshes.get(map);
-      if (!mesh) {
-        mesh = map.createMesh(this.scene.xAxis, this.scene.yAxis);
-        this.mapMeshes.set(map, mesh);
-      }
-      this.uploadMesh(mesh, map);
-    }
-    // Antennas become meshes once.
-    for (const antenna of this.scene.antennas) {
-      let mesh = this.antennaMeshes.get(antenna);
-      if (!mesh) {
-        mesh = antenna.createMesh();
-        this.antennaMeshes.set(antenna, mesh);
-      }
-      this.uploadMesh(mesh, antenna);
-    }
-    const map = new BoxMap(this.scene.xAxis, this.scene.yAxis, this.scene.zAxis);
+    this.updateElements();
+    this.loadClouds();
+    this.uploadTraces();
     const renderer = this.renderer as Renderer3D;
-    for (const line of this.scene.lines) {
-      const color = this.colorOf(line, line.hasOwnColor, line.color);
-      renderer.traceOf(line).upload(map, color, this.ranges + ' ' + colorKey(color));
-    }
-    for (const scatter of this.scene.scatters) {
-      const color = this.colorOf(scatter, scatter.hasOwnColor, scatter.color);
-      renderer.spotsOf(scatter).upload(map, color, this.ranges + ' ' + colorKey(color), toSizeCode(scatter.size));
-    }
     renderer.cutWith(
       this.scene.planes
         .filter((plane) => plane.hides)
@@ -363,6 +298,88 @@ export class Scene3DSeries extends ChartSeries {
       this.lines,
       [walls.x, walls.y, walls.z, 0],
     );
+  }
+
+  // The height of the box follows the levels of a spectrum behind a waterfall, as its reference level changes.
+  private followSpectrumLevels(): void {
+    const zAxis = this.scene.zAxis;
+    for (const waterfall of this.scene.waterfalls) {
+      const levels = waterfall.display ? spectrumLevels(waterfall.display) : undefined;
+      if (levels && (zAxis.visibleRange.min !== levels.min || zAxis.visibleRange.max !== levels.max)) {
+        zAxis.visibleRange = levels;
+      }
+    }
+  }
+
+  // The elements whose data reach the GPU when they changed: surfaces, waterfalls, bars, meshes, bubbles, pies, and
+  // maps and antennas, which become meshes once.
+  private updateElements(): void {
+    const scene = this.scene;
+    for (const surface of scene.surfaces) {
+      this.updateSurface(surface);
+    }
+    for (const waterfall of scene.waterfalls) {
+      this.updateWaterfall(waterfall);
+    }
+    for (const bars of scene.bars) {
+      this.updateBars(bars);
+    }
+    const boxMap = new BoxMap(scene.xAxis, scene.yAxis, scene.zAxis);
+    for (const mesh of scene.meshes) {
+      this.uploadMesh(mesh);
+    }
+    for (const bubbles of scene.bubbles) {
+      this.uploadBubbles(bubbles, boxMap);
+    }
+    for (const pie of scene.pies) {
+      this.uploadPie(pie);
+    }
+    for (const map of scene.maps) {
+      let mesh = this.mapMeshes.get(map);
+      if (!mesh) {
+        mesh = map.createMesh(scene.xAxis, scene.yAxis);
+        this.mapMeshes.set(map, mesh);
+      }
+      this.uploadMesh(mesh, map);
+    }
+    for (const antenna of scene.antennas) {
+      let mesh = this.antennaMeshes.get(antenna);
+      if (!mesh) {
+        mesh = antenna.createMesh();
+        this.antennaMeshes.set(antenna, mesh);
+      }
+      this.uploadMesh(mesh, antenna);
+    }
+  }
+
+  // Each cloud through its loader, made once; a cloud in memory gives its octree to picking.
+  private loadClouds(): void {
+    for (const cloud of this.scene.clouds) {
+      let loader = this.cloudLoaders.get(cloud);
+      if (!loader) {
+        loader = cloud.pages ? new PagedCloudLoader(cloud, cloud.pages) : new CloudLoader(cloud);
+        this.cloudLoaders.set(cloud, loader);
+      }
+      loader.load(this.scene, this.renderer as Renderer3D);
+      const octree = loader instanceof CloudLoader ? loader.octree : undefined;
+      if (octree) {
+        this.picker.addCloud(cloud, octree);
+      }
+    }
+  }
+
+  // Lines and points in their colors; they upload again only when the ranges or the colors changed.
+  private uploadTraces(): void {
+    const map = new BoxMap(this.scene.xAxis, this.scene.yAxis, this.scene.zAxis);
+    const renderer = this.renderer as Renderer3D;
+    for (const line of this.scene.lines) {
+      const color = this.colorOf(line, line.hasOwnColor, line.color);
+      renderer.traceOf(line).upload(map, color, this.ranges + ' ' + colorKey(color));
+    }
+    for (const scatter of this.scene.scatters) {
+      const color = this.colorOf(scatter, scatter.hasOwnColor, scatter.color);
+      renderer.spotsOf(scatter).upload(map, color, this.ranges + ' ' + colorKey(color), toSizeCode(scatter.size));
+    }
   }
 
   // The color an element draws with: its own, or the color of the palette its place among the elements without one
@@ -425,19 +442,7 @@ export class Scene3DSeries extends ChartSeries {
     }
     const buffer = renderer.volumeOf(volume, undefined);
     if (state.next < data.depth) {
-      const bytesPerSlice = data.width * data.height * (data.isBytes ? 1 : 4);
-      for (let written = 0; written < volumeBytesPerFrame && state.next < data.depth; state.next++) {
-        // A volume reduced on the GPU skips the slices it does not keep.
-        if (buffer.keeps(state.next)) {
-          if (data.isBytes) {
-            buffer.writeBytes(state.next, data.byteSlice(state.next));
-          } else {
-            data.writeShares(state.next, state.shares);
-            buffer.writeShares(state.next, state.shares);
-          }
-          written += bytesPerSlice;
-        }
-      }
+      writeSlices(data, state, buffer);
       volume.setLoaded(state.next);
     }
     const scene = this.scene;
@@ -458,35 +463,45 @@ export class Scene3DSeries extends ChartSeries {
     if (!volume.isVisible) {
       buffer.marches = false;
     } else if (volume.marches) {
-      volume.transfer?.writeTable(this.transferTable);
-      // Two steps per voxel; a volume reduced on the GPU has bigger voxels, so the rays take fewer steps.
-      const voxel = (((high[0] as number) - (low[0] as number)) / data.width) * (volume.gpuFit?.reduction ?? 1);
-      const ratio = 1 / fineSteps;
-      // Where the corners of the big triangle over the picture lie in the box, at both ends of the depth.
-      [
-        [-1, -1, 0],
-        [3, -1, 0],
-        [-1, 3, 0],
-        [-1, -1, 1],
-        [3, -1, 1],
-        [-1, 3, 1],
-      ].forEach(([x, y, z], i) => {
-        const point = matrix.unproject(x as number, y as number, z as number);
-        this.corners.set([point.x, point.y, point.z, 1], i * 4);
-      });
-      const eye = scene.camera.eye;
-      const material = fullMaterial(volume.material);
-      buffer.setMarch(
-        [voxel * ratio, voxel, ratio, volume.isInterpolated ? 1 : 0].map((value) => Math.fround(value)),
-        [volumeModes.indexOf(volume.mode), Math.fround(volume.isoShare)],
-        [eye.x, eye.y, eye.z, 1].map((value) => Math.fround(value)),
-        [material.gloss, material.sharpness, material.opacity, material.isLit ? 1 : 0].map((value) =>
-          Math.fround(value),
-        ),
-        this.corners,
-        this.transferTable,
-      );
+      this.setMarch(volume, buffer, matrix, (high[0] as number) - (low[0] as number));
     }
+  }
+
+  // How the rays through a volume look: their steps, the corners of the picture in the box, the eye and the material.
+  private setMarch(
+    volume: Volume3D,
+    buffer: ReturnType<Renderer3D['volumeOf']>,
+    matrix: Matrix3D,
+    boxWidth: number,
+  ): void {
+    const data = volume.data;
+    const scene = this.scene;
+    volume.transfer?.writeTable(this.transferTable);
+    // Two steps per voxel; a volume reduced on the GPU has bigger voxels, so the rays take fewer steps.
+    const voxel = (boxWidth / data.width) * (volume.gpuFit?.reduction ?? 1);
+    const ratio = 1 / fineSteps;
+    // Where the corners of the big triangle over the picture lie in the box, at both ends of the depth.
+    [
+      [-1, -1, 0],
+      [3, -1, 0],
+      [-1, 3, 0],
+      [-1, -1, 1],
+      [3, -1, 1],
+      [-1, 3, 1],
+    ].forEach(([x, y, z], i) => {
+      const point = matrix.unproject(x as number, y as number, z as number);
+      this.corners.set([point.x, point.y, point.z, 1], i * 4);
+    });
+    const eye = scene.camera.eye;
+    const material = fullMaterial(volume.material);
+    buffer.setMarch(
+      [voxel * ratio, voxel, ratio, volume.isInterpolated ? 1 : 0].map((value) => Math.fround(value)),
+      [volumeModes.indexOf(volume.mode), Math.fround(volume.isoShare)],
+      [eye.x, eye.y, eye.z, 1].map((value) => Math.fround(value)),
+      [material.gloss, material.sharpness, material.opacity, material.isLit ? 1 : 0].map((value) => Math.fround(value)),
+      this.corners,
+      this.transferTable,
+    );
   }
 
   // A pie lays out its slices again when a slice moves out or the colors of the theme change.
@@ -823,4 +838,26 @@ function themeKey(theme: ThemeDocument | undefined): number {
     themeIds.set(theme, id);
   }
   return id;
+}
+
+// The next slices of a volume to the GPU, a few megabytes per frame; a volume reduced on the GPU skips the slices it
+// does not keep.
+function writeSlices(
+  data: Volume3D['data'],
+  state: { next: number; shares: Float32Array },
+  buffer: ReturnType<Renderer3D['volumeOf']>,
+): void {
+  const bytesPerSlice = data.width * data.height * (data.isBytes ? 1 : 4);
+  for (let written = 0; written < volumeBytesPerFrame && state.next < data.depth; state.next++) {
+    if (!buffer.keeps(state.next)) {
+      continue;
+    }
+    if (data.isBytes) {
+      buffer.writeBytes(state.next, data.byteSlice(state.next));
+    } else {
+      data.writeShares(state.next, state.shares);
+      buffer.writeShares(state.next, state.shares);
+    }
+    written += bytesPerSlice;
+  }
 }

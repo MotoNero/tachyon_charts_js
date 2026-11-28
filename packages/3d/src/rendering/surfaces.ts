@@ -1,7 +1,6 @@
 // The GPU side of height fields: heights in a storage buffer, the colormap as a table, the triangles of the grid as
 // indices, as SurfaceBuffers of Renderer3D in the .NET version.
-import type { FullMaterial } from '../scene/surface';
-import { wallDistance, type Contours3D } from '../scene/surface';
+import { wallDistance, type Contours3D, type FullMaterial } from '../scene/surface';
 
 /** @internal The size of the uniforms of a surface: camera, eye, material, grid, origin, colors, contour, planes, cuts. */
 export const surfaceUniformSize = 256;

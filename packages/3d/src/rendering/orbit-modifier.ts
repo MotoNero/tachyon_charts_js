@@ -77,26 +77,7 @@ export class Orbit3DModifier extends ChartModifier {
       if (this.isClick) {
         return 'handled';
       }
-      const delta = { x: input.position.x - this.last.x, y: input.position.y - this.last.y };
-      this.last = input.position;
-      const pane = this.interaction?.chart.currentLayout?.panes[0];
-      if (this.level && pane) {
-        const area = editorArea(pane);
-        this.level.isoShare = (input.position.x - area.x) / area.width;
-      } else if (this.handle && pane) {
-        const area = editorArea(pane);
-        this.handle.transfer.move(
-          this.handle.index,
-          (input.position.x - area.x) / area.width,
-          1 - (input.position.y - area.y) / area.height,
-        );
-      } else if (this.plane) {
-        this.movePlane(this.plane, delta);
-      } else if (this.isPanning) {
-        this.scene.camera.pan(-delta.x * panPerUnit, delta.y * panPerUnit);
-      } else {
-        this.scene.camera.orbit(-delta.x * degreesPerUnit, delta.y * degreesPerUnit);
-      }
+      this.drag(input.position);
       this.redraw();
       return 'handled';
     }
@@ -108,6 +89,30 @@ export class Orbit3DModifier extends ChartModifier {
       return 'release';
     }
     return 'ignored';
+  }
+
+  // A drag moves what was pressed: the level or a point of the transfer in the editor, a plane, or the camera.
+  private drag(position: Point): void {
+    const delta = { x: position.x - this.last.x, y: position.y - this.last.y };
+    this.last = position;
+    const pane = this.interaction?.chart.currentLayout?.panes[0];
+    if (this.level && pane) {
+      const area = editorArea(pane);
+      this.level.isoShare = (position.x - area.x) / area.width;
+    } else if (this.handle && pane) {
+      const area = editorArea(pane);
+      this.handle.transfer.move(
+        this.handle.index,
+        (position.x - area.x) / area.width,
+        1 - (position.y - area.y) / area.height,
+      );
+    } else if (this.plane) {
+      this.movePlane(this.plane, delta);
+    } else if (this.isPanning) {
+      this.scene.camera.pan(-delta.x * panPerUnit, delta.y * panPerUnit);
+    } else {
+      this.scene.camera.orbit(-delta.x * degreesPerUnit, delta.y * degreesPerUnit);
+    }
   }
 
   /** {@inheritDoc @tachyon-charts/core#ChartModifier.onWheel} */
@@ -191,7 +196,7 @@ export class Orbit3DModifier extends ChartModifier {
     for (const waterfall of this.scene.waterfalls) {
       const extra = waterfall.display?.extraMarkers;
       if (waterfall.display && extra && extra.length > 0) {
-        waterfall.display.removeMarker(extra[extra.length - 1] as number, 0);
+        waterfall.display.removeMarker(extra.at(-1) as number, 0);
         return;
       }
     }

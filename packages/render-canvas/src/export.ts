@@ -196,10 +196,7 @@ export function visiblePoints(chart: ChartSurface): CsvPoints[] {
       }
     }
     const axis = series.xAxis;
-    const formatX =
-      axis instanceof DateTimeAxis
-        ? (value: number): string => axis.formatCursorValue(value)
-        : (value: number): string => String(value);
+    const formatX = axis instanceof DateTimeAxis ? (value: number): string => axis.formatCursorValue(value) : String;
     result.push({ name: series.name ?? '', x, y, formatX });
   }
   return result;
@@ -290,7 +287,7 @@ function quote(text: string): string {
 function base64(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    binary += String.fromCodePoint(...bytes.subarray(i, i + 0x8000));
   }
   return btoa(binary);
 }

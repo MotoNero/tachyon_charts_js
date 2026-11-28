@@ -233,7 +233,7 @@ export class MedicalHistogram {
           .numeric('medical-histogram-x')
           .title(this.layer.unit)
           .range(view.min, view.max)
-          .limits(this.edges[0] as number, this.edges[this.edges.length - 1] as number),
+          .limits(this.edges[0] as number, this.edges.at(-1) as number),
       )
       .yAxis((axis) => axis.numeric('medical-histogram-y').title('Pixels').autoRange())
       .addSeries((x, y) => {
@@ -266,7 +266,7 @@ export class MedicalHistogram {
 
   private view(window: MedicalWindow): DoubleRange {
     const first = this.edges[0] as number;
-    const last = this.edges[this.edges.length - 1] as number;
+    const last = this.edges.at(-1) as number;
     const low = Math.max(window.minimum - window.width / 2, first);
     const high = Math.min(window.maximum + window.width / 2, last);
     return high > low ? new DoubleRange(low, high) : new DoubleRange(first, last);
@@ -284,7 +284,7 @@ export class MedicalHistogram {
       }
       const bins = this.counts.length;
       const first = this.edges[0] as number;
-      const last = this.edges[this.edges.length - 1] as number;
+      const last = this.edges.at(-1) as number;
       const index = Math.floor(((value - first) / (last - first)) * bins);
       const bin = Math.min(Math.max(index, 0), bins - 1);
       this.counts[bin] = (this.counts[bin] as number) + 1;

@@ -308,7 +308,10 @@ const toolParameters = measuringParameters.filter((parameter) => parameter.name 
 
 const columnsOf = (series: SeriesSpec, count: number): number => {
   const layout = textOf(series.parameters, 'layout', '2 × 2');
-  return layout === 'Row' ? count : layout === 'Column' ? 1 : Math.min(2, count);
+  if (layout === 'Row') {
+    return count;
+  }
+  return layout === 'Column' ? 1 : Math.min(2, count);
 };
 
 // The tools of the planes that take measurements by hand.
@@ -509,7 +512,7 @@ function obliqueHelper(writer: CodeWriter): string {
     'obliqueOf',
     lines(
       '// The oblique plane of a display along the line on its axial plane, one for all charts.',
-      `const obliques = new WeakMap${writer.language === 'typescript' ? `<${display}, ${oblique}>` : ''}();`,
+      `const obliques = new WeakMap${writer.language === 'typescript' ? '<' + display + ', ' + oblique + '>' : ''}();`,
       `function obliqueOf(${writer.parameter('display', display)})${writer.type(oblique)} {`,
       '  let oblique = obliques.get(display);',
       '  if (!oblique) {',
@@ -617,14 +620,7 @@ const phantom = (id: string, name: string, which: 'head' | 'thorax'): SampleInfo
 // One plane of a phantom as a single image, the way a scanner would store it; at the middle or where given, in
 // millimetres.
 const image = (id: string, name: string, which: 'head' | 'thorax', plane: string, at?: number): SampleInfo => {
-  const place =
-    at === undefined
-      ? 'display.position'
-      : plane === 'axial'
-        ? `new Point3D(0, 0, ${num(at)})`
-        : plane === 'coronal'
-          ? `new Point3D(0, ${num(at)}, 0)`
-          : `new Point3D(${num(at)}, 0, 0)`;
+  const place = at === undefined ? 'display.position' : pointOnPlane(plane, num(at));
   return {
     id,
     name,
@@ -667,3 +663,11 @@ export const medicalModule: ChartModule = {
     return { [medicalPackage]: { ...medical }, [threeDPackage]: { ...threeD } };
   },
 };
+
+// The place at a distance along the normal of a plane, as code.
+function pointOnPlane(plane: string, at: string): string {
+  if (plane === 'axial') {
+    return `new Point3D(0, 0, ${at})`;
+  }
+  return plane === 'coronal' ? `new Point3D(0, ${at}, 0)` : `new Point3D(${at}, 0, 0)`;
+}

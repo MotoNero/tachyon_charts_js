@@ -152,7 +152,12 @@ export function nearestNode(place: GridPlace, point: Point3D): [number, number] 
 }
 
 function crossing(start: number, direction: number, cell: number): number {
-  return direction === 0 ? Infinity : (cell + (direction > 0 ? 1 : 0) - start) / direction;
+  if (direction === 0) {
+    return Infinity;
+  }
+  // Ahead lies the far edge of the cell, behind its near edge.
+  const edge = direction > 0 ? cell + 1 : cell;
+  return (edge - start) / direction;
 }
 
 /**
@@ -316,7 +321,7 @@ export class MeshTree {
 
   private center(triangle: number, axis: number): number {
     const [a, b, c] = this.corners(triangle);
-    const get = (point: Point3D): number => (axis === 0 ? point.x : axis === 1 ? point.y : point.z);
+    const get = (point: Point3D): number => along(axis, point.x, point.y, point.z);
     return (
       (get(this.positions[a] as Point3D) + get(this.positions[b] as Point3D) + get(this.positions[c] as Point3D)) / 3
     );
@@ -355,7 +360,7 @@ export class MeshTree {
     } else if (sy >= sz) {
       axis = 1;
     }
-    const middle = axis === 0 ? (lx + hx) / 2 : axis === 1 ? (ly + hy) / 2 : (lz + hz) / 2;
+    const middle = along(axis, (lx + hx) / 2, (ly + hy) / 2, (lz + hz) / 2);
     // Splits at the middle of the space; should all fall to one side, it halves the list, which keeps the depth bounded.
     let left = first;
     let right = first + count - 1;
@@ -381,4 +386,12 @@ export class MeshTree {
     node.count = 0;
     return index;
   }
+}
+
+// The one of three values that belongs to an axis: 0 for x, 1 for y, 2 for z.
+function along(axis: number, x: number, y: number, z: number): number {
+  if (axis === 0) {
+    return x;
+  }
+  return axis === 1 ? y : z;
 }

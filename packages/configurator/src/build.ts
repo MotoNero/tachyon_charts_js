@@ -5,7 +5,7 @@ import * as icons from '@tachyon-charts/icons';
 import { ChartBuilder } from '@tachyon-charts/core';
 import { axesOf, type ChartCatalog, type SampleInfo } from './catalog';
 import { CodeWriter, identifier, num, str, type CodeLanguage } from './code';
-import type { AxisSpec, ChartSpec, FontSpec, LegendSpec, ThemeSpec } from './spec';
+import type { AxisSpec, ChartSpec, FontSpec, LegendSpec, SeriesSpec, ThemeSpec } from './spec';
 
 /** A description that cannot be shown, with what keeps it from it. */
 export class ChartSpecProblem extends Error {
@@ -75,7 +75,7 @@ function sampleFunction(writer: CodeWriter, sample: SampleInfo): string {
       roundHelper(writer);
     } else if (from !== undefined && name !== undefined) {
       // A name only the type of the result mentions is a type: imported as one, so that JavaScript leaves it out.
-      const inBody = new RegExp(`\\b${name}\\b`, 'u').test(sample.body);
+      const inBody = new RegExp(String.raw`\b${name}\b`, 'u').test(sample.body);
       if (inBody) {
         writer.use(name, from);
       } else {
@@ -95,7 +95,7 @@ function sampleFunction(writer: CodeWriter, sample: SampleInfo): string {
     writer.awaits();
     return writer.helper(
       name,
-      `// ${sample.name}.\nasync function ${name}(${parameter})${writer.type(`Promise<${sample.returns}>`)} {\n${body}\n}`,
+      `// ${sample.name}.\nasync function ${name}(${parameter})${writer.type(promised(sample.returns))} {\n${body}\n}`,
     );
   }
   return writer.helper(
@@ -109,14 +109,28 @@ function sampleCall(sample: SampleInfo, call: string): string {
   return sample.isAsync === true ? `await ${call}` : call;
 }
 
+// A built-in theme by its name, typed as a theme document for TypeScript.
+function themeCode(writer: CodeWriter, theme: string): string {
+  const find = `${writer.use('findBuiltInTheme')}(${str(themeId(theme))})`;
+  return writer.as(find, writer.useType('ThemeDocument'));
+}
+
+// The calls that describe the charts by their names, each on a builder of its own.
+function chartCalls(names: readonly string[], builder: string): string {
+  return names.map((name) => `describe${name}(new ${builder}())`).join(', ');
+}
+
+// The type of a promise of a result.
+function promised(result: string): string {
+  return `Promise<${result}>`;
+}
+
 // The start of a function the code exports: `async` when the code awaits data, with the promised type for TypeScript.
 function exported(writer: CodeWriter, name: string, parameters: string, result: string): string {
-  const returns =
-    result.length === 0 || writer.language === 'javascript'
-      ? ''
-      : writer.isAsync
-        ? `: Promise<${result}>`
-        : `: ${result}`;
+  let returns = '';
+  if (result.length > 0 && writer.language === 'typescript') {
+    returns = `: ${writer.isAsync ? promised(result) : result}`;
+  }
   return `export ${writer.isAsync ? 'async ' : ''}function ${name}(${parameters})${returns} {`;
 }
 
@@ -165,7 +179,8 @@ function axisCode(writer: CodeWriter, spec: AxisSpec, opposite: 'top' | 'right')
   const breaks = breaksOf(spec.breaks);
   if (breaks && breaks.length > 0) {
     const range = writer.use('DoubleRange');
-    code += `.breaks(${breaks.map(([from, to]) => `new ${range}(${num(from)}, ${num(to)})`).join(', ')})`;
+    const parts = breaks.map(([from, to]) => `new ${range}(${num(from)}, ${num(to)})`);
+    code += `.breaks(${parts.join(', ')})`;
   }
   if (spec.pane > 0 || spec.paneWeight !== 1) {
     code += `.pane(${num(spec.pane)}, ${num(spec.paneWeight)})`;
@@ -216,21 +231,15 @@ function describeViews(
   }
   const make = sampleFunction(writer, sample);
   const data = `${make}Data`;
-  const lines = [
-    `const ${data} = ${sampleCall(sample, `${make}(${sample.hasCount === false ? '' : num(series.data.count)})`)};`,
-  ];
+  const call = `${make}(${sample.hasCount === false ? '' : num(series.data.count)})`;
+  const lines = [`const ${data} = ${sampleCall(sample, call)};`];
   const setup = type.code(writer, series, data, axesOf(spec, series), 0);
   if (setup.length > 0) {
     lines.push(setup);
   }
   const views = type.views(writer, series, data);
   const builder = writer.use('ChartBuilder');
-  const theme =
-    spec.theme === undefined
-      ? []
-      : [
-          `c.theme(${writer.as(`${writer.use('findBuiltInTheme')}(${str(themeId(spec.theme))})`, writer.useType('ThemeDocument'))});`,
-        ];
+  const theme = spec.theme === undefined ? [] : [`c.theme(${themeCode(writer, spec.theme)});`];
   // Each chart in a function of its own inside, so that all of them reach the data and what the preparation made.
   const functions = views.map((view) =>
     [
@@ -249,7 +258,10 @@ function describeViews(
     ...[...lines, ...functions].flatMap((line) => line.split('\n')).map((line) => `  ${line}`),
     '  return {',
     `    columns: ${String(columns)},`,
-    `    charts: [${views.map((view) => `describe${view.name}(new ${builder}())`).join(', ')}],`,
+    `    charts: [${chartCalls(
+      views.map((view) => view.name),
+      builder,
+    )}],`,
     '  };',
     '}',
   ].join('\n');
@@ -306,26 +318,16 @@ function ownThemeCode(writer: CodeWriter, theme: ThemeSpec): string {
   return `${writer.use('resolveTheme')}({ ${top.join(', ')} })`;
 }
 
-function chartParts(
-  spec: ChartSpec,
-  catalog: ChartCatalog,
-  writer: CodeWriter,
-  names: DataNames,
-  reuse?: readonly (string | undefined)[],
-): ChartParts {
-  const data: string[] = [];
+// The settings of the chart before its series: title, theme, turn, fonts and the axes, unless a type brings its own.
+function chartHead(spec: ChartSpec, catalog: ChartCatalog, writer: CodeWriter, inScene: boolean): string[] {
   const lines: string[] = [];
-  const dataNames: (string | undefined)[] = [];
-  const scene = catalog.scene;
-  const inScene = scene !== undefined && spec.series.some((series) => catalog.findType(series.type)?.inScene === true);
   if (spec.title.length > 0 && !inScene) {
     lines.push(`c.title(${str(spec.title)});`);
   }
   if (spec.ownTheme !== undefined) {
     lines.push(`c.theme(${ownThemeCode(writer, spec.ownTheme)});`);
   } else if (spec.theme !== undefined) {
-    const find = writer.use('findBuiltInTheme');
-    lines.push(`c.theme(${writer.as(`${find}(${str(themeId(spec.theme))})`, writer.useType('ThemeDocument'))});`);
+    lines.push(`c.theme(${themeCode(writer, spec.theme)});`);
   }
   if (spec.xDown) {
     lines.push('c.xDown();');
@@ -345,6 +347,79 @@ function chartParts(
       lines.push(`c.yAxis((a) => ${axisCode(writer, axis, 'right')});`);
     }
   }
+  return lines;
+}
+
+// The name of the data of a series: made by the function of its sample, shared where the sample is, written once.
+function dataName(
+  writer: CodeWriter,
+  sample: SampleInfo,
+  series: SeriesSpec,
+  names: DataNames,
+  data: string[],
+  reused: string | undefined,
+): string {
+  if (reused !== undefined) {
+    return reused;
+  }
+  const make = sampleFunction(writer, sample);
+  const count = Math.min(series.data.count, sample.maximumCount ?? Number.POSITIVE_INFINITY);
+  const argument = sample.hasCount === false ? '' : num(count);
+  if (count < series.data.count) {
+    data.push(`// ${num(series.data.count)} in the description; a browser tab holds ${num(count)}.`);
+  }
+  const key = `${make}(${argument})`;
+  const shared = sample.shared === true ? names.made.get(key) : undefined;
+  if (shared !== undefined) {
+    return shared;
+  }
+  const times = (names.taken.get(make) ?? 0) + 1;
+  names.taken.set(make, times);
+  const name = `${make}Data${times === 1 ? '' : String(times)}`;
+  names.made.set(key, name);
+  data.push(`const ${name} = ${sampleCall(sample, key)};`);
+  return name;
+}
+
+// The settings of the chart after its series: annotations, interactions, legends and the group.
+function chartTail(spec: ChartSpec, catalog: ChartCatalog, writer: CodeWriter): string[] {
+  const lines: string[] = [];
+  const editable = spec.modifiers.some((modifier) => modifier.type === 'annotationedit');
+  for (const annotation of spec.annotations) {
+    const info = catalog.findAnnotation(annotation.type);
+    if (info) {
+      lines.push(`c.addOverlay((chart) => ${info.code(writer, annotation.parameters, editable)});`);
+    }
+  }
+  for (const modifier of spec.modifiers) {
+    const info = catalog.findModifier(modifier.type);
+    if (info) {
+      lines.push(`c.addModifier(() => ${info.code(writer, modifier.parameters)});`);
+    }
+  }
+  for (const legend of [spec.legend, spec.secondLegend]) {
+    if (legend) {
+      lines.push(legendCode(legend));
+    }
+  }
+  if (spec.group !== undefined && spec.group.length > 0) {
+    lines.push(`c.group(${str(spec.group)});`);
+  }
+  return lines;
+}
+
+function chartParts(
+  spec: ChartSpec,
+  catalog: ChartCatalog,
+  writer: CodeWriter,
+  names: DataNames,
+  reuse?: readonly (string | undefined)[],
+): ChartParts {
+  const data: string[] = [];
+  const dataNames: (string | undefined)[] = [];
+  const scene = catalog.scene;
+  const inScene = scene !== undefined && spec.series.some((series) => catalog.findType(series.type)?.inScene === true);
+  const lines = chartHead(spec, catalog, writer, inScene);
   const sceneLines: string[] = [];
   spec.series.forEach((series, index) => {
     const type = catalog.findType(series.type);
@@ -359,24 +434,7 @@ function chartParts(
       (type.inScene === true ? sceneLines : lines).push(type.code(writer, series, '', axes, index));
       return;
     }
-    let name = reuse?.[index];
-    if (name === undefined) {
-      const make = sampleFunction(writer, sample);
-      const count = Math.min(series.data.count, sample.maximumCount ?? Number.POSITIVE_INFINITY);
-      const argument = sample.hasCount === false ? '' : num(count);
-      if (count < series.data.count) {
-        data.push(`// ${num(series.data.count)} in the description; a browser tab holds ${num(count)}.`);
-      }
-      const key = `${make}(${argument})`;
-      name = sample.shared === true ? names.made.get(key) : undefined;
-      if (name === undefined) {
-        const times = (names.taken.get(make) ?? 0) + 1;
-        names.taken.set(make, times);
-        name = `${make}Data${times === 1 ? '' : String(times)}`;
-        names.made.set(key, name);
-        data.push(`const ${name} = ${sampleCall(sample, key)};`);
-      }
-    }
+    const name = dataName(writer, sample, series, names, data, reuse?.[index]);
     dataNames.push(name);
     if (type.inScene === true && scene) {
       sceneLines.push(type.code(writer, series, name, axes, index));
@@ -400,34 +458,14 @@ function chartParts(
         .join('\n')}\n});`,
     );
   }
-  const editable = spec.modifiers.some((modifier) => modifier.type === 'annotationedit');
-  for (const annotation of spec.annotations) {
-    const info = catalog.findAnnotation(annotation.type);
-    if (info) {
-      lines.push(`c.addOverlay((chart) => ${info.code(writer, annotation.parameters, editable)});`);
-    }
-  }
-  for (const modifier of spec.modifiers) {
-    const info = catalog.findModifier(modifier.type);
-    if (info) {
-      lines.push(`c.addModifier(() => ${info.code(writer, modifier.parameters)});`);
-    }
-  }
-  for (const legend of [spec.legend, spec.secondLegend]) {
-    if (legend) {
-      lines.push(legendCode(legend));
-    }
-  }
-  if (spec.group !== undefined && spec.group.length > 0) {
-    lines.push(`c.group(${str(spec.group)});`);
-  }
+  lines.push(...chartTail(spec, catalog, writer));
   return { data, body: lines, names: dataNames };
 }
 
 // The overview below a chart: the same data at a glance, without titles, ranges, labels and interactions; dragging
 // its window moves the chart, as OverviewOf of the .NET version.
 function overviewOf(spec: ChartSpec): ChartSpec {
-  const overview: ChartSpec = JSON.parse(JSON.stringify(spec)) as ChartSpec;
+  const overview: ChartSpec = structuredClone(spec);
   overview.title = '';
   overview.legend = undefined;
   overview.secondLegend = undefined;
@@ -488,7 +526,10 @@ function describeLinked(spec: ChartSpec, catalog: ChartCatalog, writer: CodeWrit
     ...indented([...charts.flatMap(({ parts }) => parts.data), ...functions]),
     '  return {',
     `    columns: ${String(columns)},`,
-    `    charts: [${charts.map(({ name }) => `describe${name}(new ${builder}())`).join(', ')}],`,
+    `    charts: [${chartCalls(
+      charts.map(({ name }) => name),
+      builder,
+    )}],`,
     '  };',
     '}',
   ].join('\n');

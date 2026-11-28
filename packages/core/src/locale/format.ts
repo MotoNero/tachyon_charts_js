@@ -168,7 +168,8 @@ export function formatWithPrefix(value: number, unit: string, culture: Culture =
   const rounded = Number(formatGeneral(value, 3, invariantCulture));
   const power = Math.min(Math.max(Math.floor(Math.log10(Math.abs(rounded)) / 3), -4), 3);
   const scaled = rounded / 1000 ** power;
-  let digits = formatFixed(scaled, 2, invariantCulture).replace(/\.?0+$/, '');
+  // The two decimals without their trailing zeros, and without the point when none is left.
+  let digits = trimEndOf(trimEndOf(formatFixed(scaled, 2, invariantCulture), '0'), '.');
   if (digits === '-0') {
     digits = '0';
   }
@@ -190,4 +191,25 @@ export function stepOneTwoFive(value: number, steps: number): number {
   const decade = Math.floor(index / 3);
   const digit = [1, 2, 5][index - decade * 3] ?? 1;
   return digit * 10 ** decade;
+}
+
+/** @internal Digits with a separator between each group of three from the right, as N0 of .NET groups them. */
+export function groupDigits(digits: string, separator: string): string {
+  let grouped = '';
+  for (let i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 === 0) {
+      grouped += separator;
+    }
+    grouped += digits.charAt(i);
+  }
+  return grouped;
+}
+
+/** @internal The text without the given characters at its end. */
+export function trimEndOf(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text.charAt(end - 1))) {
+    end--;
+  }
+  return text.slice(0, end);
 }

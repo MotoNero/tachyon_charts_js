@@ -23,17 +23,16 @@ export function splatMarkers(
   first: number,
   count: number,
   style: MarkerStyle,
-  pixels: Uint8ClampedArray,
-  width: number,
-  height: number,
+  image: PixelImage,
 ): void {
-  let [left, right, top, bottom] = [0, width, 0, height];
+  const { width, height } = image;
+  const area = { left: 0, right: width, top: 0, bottom: height };
   if (style.clip) {
     const clip = style.clip;
-    left = Math.max(Math.ceil(clip.x - 0.5), 0);
-    right = Math.min(Math.ceil(clip.x + clip.width - 0.5), width);
-    top = Math.max(Math.ceil(clip.y - 0.5), 0);
-    bottom = Math.min(Math.ceil(clip.y + clip.height - 0.5), height);
+    area.left = Math.max(Math.ceil(clip.x - 0.5), 0);
+    area.right = Math.min(Math.ceil(clip.x + clip.width - 0.5), width);
+    area.top = Math.max(Math.ceil(clip.y - 0.5), 0);
+    area.bottom = Math.min(Math.ceil(clip.y + clip.height - 0.5), height);
   }
   const scaleX = style.scaleX ?? 1;
   const scaleY = style.scaleY ?? 1;
@@ -45,37 +44,55 @@ export function splatMarkers(
     const x = Math.fround((floats[i * 4] as number) * scaleX + offsetX);
     const y = Math.fround((floats[i * 4 + 1] as number) * scaleY + offsetY);
     const half = Math.fround((floats[i * 4 + 2] as number) * sizeScale * 0.5);
-    if (!(y + half >= top) || !(y - half < bottom) || !(x + half >= left) || !(x - half < right) || !(half > 0)) {
-      continue;
-    }
-    const firstRow = Math.max(Math.round(y - half), top);
-    const lastRow = Math.min(Math.max(Math.round(y + half), firstRow + 1), bottom);
-    const firstColumn = Math.max(Math.round(x - half), left);
-    const lastColumn = Math.min(Math.max(Math.round(x + half), firstColumn + 1), right);
-    const color = words[i * 4 + 3] as number;
-    const alpha = color >>> 24;
-    const red = Math.trunc(((color & 255) * alpha) / 255);
-    const green = Math.trunc((((color >>> 8) & 255) * alpha) / 255);
-    const blue = Math.trunc((((color >>> 16) & 255) * alpha) / 255);
-    const rest = 255 - alpha;
-    for (let row = firstRow; row < lastRow; row++) {
-      for (let column = firstColumn; column < lastColumn; column++) {
-        if (isCircle && half > 1.5) {
-          const dx = column + 0.5 - x;
-          const dy = row + 0.5 - y;
-          if (dx * dx + dy * dy > half * half) {
-            continue;
-          }
-        }
-        const at = (row * width + column) * 4;
-        pixels[at] = red + Math.trunc(((pixels[at] as number) * rest) / 255);
-        pixels[at + 1] = green + Math.trunc(((pixels[at + 1] as number) * rest) / 255);
-        pixels[at + 2] = blue + Math.trunc(((pixels[at + 2] as number) * rest) / 255);
-        pixels[at + 3] = alpha + Math.trunc(((pixels[at + 3] as number) * rest) / 255);
-      }
+    if (y + half >= area.top && y - half < area.bottom && x + half >= area.left && x - half < area.right && half > 0) {
+      splatMarker(image, area, x, y, half, words[i * 4 + 3] as number, isCircle);
     }
   }
-  unpremultiply(pixels);
+  unpremultiply(image.data);
+}
+
+/** Pixels of an image, as ImageData: RGBA, rows top first. */
+export interface PixelImage {
+  readonly data: Uint8ClampedArray;
+  readonly width: number;
+  readonly height: number;
+}
+
+// One marker over the premultiplied pixels inside the area: the square of its size, a round one cut to its circle.
+function splatMarker(
+  image: PixelImage,
+  area: { left: number; right: number; top: number; bottom: number },
+  x: number,
+  y: number,
+  half: number,
+  color: number,
+  isCircle: boolean,
+): void {
+  const pixels = image.data;
+  const firstRow = Math.max(Math.round(y - half), area.top);
+  const lastRow = Math.min(Math.max(Math.round(y + half), firstRow + 1), area.bottom);
+  const firstColumn = Math.max(Math.round(x - half), area.left);
+  const lastColumn = Math.min(Math.max(Math.round(x + half), firstColumn + 1), area.right);
+  const alpha = color >>> 24;
+  const red = Math.trunc(((color & 255) * alpha) / 255);
+  const green = Math.trunc((((color >>> 8) & 255) * alpha) / 255);
+  const blue = Math.trunc((((color >>> 16) & 255) * alpha) / 255);
+  const rest = 255 - alpha;
+  const round = isCircle && half > 1.5;
+  for (let row = firstRow; row < lastRow; row++) {
+    const dy = row + 0.5 - y;
+    for (let column = firstColumn; column < lastColumn; column++) {
+      const dx = column + 0.5 - x;
+      if (round && dx * dx + dy * dy > half * half) {
+        continue;
+      }
+      const at = (row * image.width + column) * 4;
+      pixels[at] = red + Math.trunc(((pixels[at] as number) * rest) / 255);
+      pixels[at + 1] = green + Math.trunc(((pixels[at + 1] as number) * rest) / 255);
+      pixels[at + 2] = blue + Math.trunc(((pixels[at + 2] as number) * rest) / 255);
+      pixels[at + 3] = alpha + Math.trunc(((pixels[at + 3] as number) * rest) / 255);
+    }
+  }
 }
 
 function unpremultiply(pixels: Uint8ClampedArray): void {
@@ -166,73 +183,104 @@ export function paintRaster(
   const sectionY0 = style.sectionY ?? 0;
   const scaleX = (style.sectionWidth ?? 1) / bounds.width;
   const scaleY = (style.sectionHeight ?? 1) / bounds.height;
-  const entries = table.length / 4;
-  const last = entries - 1;
+  const last = table.length / 4 - 1;
   const tableColor = (index: number): Rgba8 => ({
     r: table[index * 4] as number,
     g: table[index * 4 + 1] as number,
     b: table[index * 4 + 2] as number,
     a: table[index * 4 + 3] as number,
   });
-  const below = style.belowColor ?? tableColor(0);
-  const above = style.aboveColor ?? tableColor(last);
-  const missing = style.missingColor ?? { r: 0, g: 0, b: 0, a: 0 };
   const logMinimum = Math.log(style.minimum);
-  const logFactor = 1 / (Math.log(style.maximum) - logMinimum);
-  const factor = 1 / (style.maximum - style.minimum);
-  const footprintX = Math.abs(scaleX) * raster.width;
-  const footprintY = Math.abs(scaleY) * raster.height;
-  const reduction = style.reduction ?? 'nearest';
+  const paint: RasterPaint = {
+    raster,
+    table,
+    last,
+    style,
+    below: style.belowColor ?? tableColor(0),
+    above: style.aboveColor ?? tableColor(last),
+    missing: style.missingColor ?? { r: 0, g: 0, b: 0, a: 0 },
+    logMinimum,
+    logFactor: 1 / (Math.log(style.maximum) - logMinimum),
+    factor: 1 / (style.maximum - style.minimum),
+    footprintX: Math.abs(scaleX) * raster.width,
+    footprintY: Math.abs(scaleY) * raster.height,
+    reduction: style.reduction ?? 'nearest',
+  };
   for (let y = 0; y < area.height; y++) {
     const sectionY = sectionY0 + (area.top + y + 0.5 - bounds.y) * scaleY;
     const row = Math.min(Math.max(Math.floor(sectionY * raster.height), 0), raster.height - 1);
     const line = ((row + raster.rowShift) % raster.height) * raster.width;
     for (let x = 0; x < area.width; x++) {
       const sectionX = sectionX0 + (area.left + x + 0.5 - bounds.x) * scaleX;
-      let value: number;
-      if (style.isInterpolated === true) {
-        value = blend(raster, sectionX * raster.width - 0.5, sectionY * raster.height - 0.5);
-      } else if (reduction === 'nearest') {
-        value = raster.values[
-          line + Math.min(Math.max(Math.floor(sectionX * raster.width), 0), raster.width - 1)
-        ] as number;
-      } else {
-        value = reduce(
-          raster,
-          sectionX * raster.width,
-          sectionY * raster.height,
-          footprintX,
-          footprintY,
-          reduction === 'maximum',
-        );
-      }
-      let color: Rgba8 | undefined;
-      let index = -1;
-      if (Number.isNaN(value)) {
-        color = missing;
-      } else if (value < style.minimum || (style.isLogarithmic === true && value <= 0)) {
-        color = below;
-      } else if (value > style.maximum) {
-        color = above;
-      } else {
-        const position =
-          style.isLogarithmic === true ? (Math.log(value) - logMinimum) * logFactor : (value - style.minimum) * factor;
-        index = Math.min(Math.max(Math.floor(position * last + 0.5), 0), last);
-      }
-      const at = (y * area.width + x) * 4;
-      if (color) {
-        pixels[at] = color.r;
-        pixels[at + 1] = color.g;
-        pixels[at + 2] = color.b;
-        pixels[at + 3] = color.a;
-      } else {
-        pixels[at] = table[index * 4] as number;
-        pixels[at + 1] = table[index * 4 + 1] as number;
-        pixels[at + 2] = table[index * 4 + 2] as number;
-        pixels[at + 3] = table[index * 4 + 3] as number;
-      }
+      writeRasterColor(paint, rasterValue(paint, sectionX, sectionY, line), pixels, (y * area.width + x) * 4);
     }
   }
+}
+
+// What paints a raster, made once for all its pixels.
+interface RasterPaint {
+  readonly raster: RasterSource;
+  readonly table: Uint8Array;
+  readonly last: number;
+  readonly style: RasterStyle;
+  readonly below: Rgba8;
+  readonly above: Rgba8;
+  readonly missing: Rgba8;
+  readonly logMinimum: number;
+  readonly logFactor: number;
+  readonly factor: number;
+  readonly footprintX: number;
+  readonly footprintY: number;
+  readonly reduction: NonNullable<RasterStyle['reduction']>;
+}
+
+// The value at a place of the section: blended, the nearest cell, or the extreme or mean of the cells under the pixel.
+function rasterValue(paint: RasterPaint, sectionX: number, sectionY: number, line: number): number {
+  const raster = paint.raster;
+  if (paint.style.isInterpolated === true) {
+    return blend(raster, sectionX * raster.width - 0.5, sectionY * raster.height - 0.5);
+  }
+  if (paint.reduction === 'nearest') {
+    return raster.values[line + Math.min(Math.max(Math.floor(sectionX * raster.width), 0), raster.width - 1)] as number;
+  }
+  return reduce(
+    raster,
+    sectionX * raster.width,
+    sectionY * raster.height,
+    paint.footprintX,
+    paint.footprintY,
+    paint.reduction === 'maximum',
+  );
+}
+
+// The color of a value into the pixel at `at`: missing, below, above, or the entry of the colormap.
+function writeRasterColor(paint: RasterPaint, value: number, pixels: Uint8ClampedArray, at: number): void {
+  const style = paint.style;
+  let color: Rgba8 | undefined;
+  if (Number.isNaN(value)) {
+    color = paint.missing;
+  } else if (value < style.minimum || (style.isLogarithmic === true && value <= 0)) {
+    color = paint.below;
+  } else if (value > style.maximum) {
+    color = paint.above;
+  }
+  if (color) {
+    pixels[at] = color.r;
+    pixels[at + 1] = color.g;
+    pixels[at + 2] = color.b;
+    pixels[at + 3] = color.a;
+    return;
+  }
+  const position =
+    style.isLogarithmic === true
+      ? (Math.log(value) - paint.logMinimum) * paint.logFactor
+      : (value - style.minimum) * paint.factor;
+  const index = Math.min(Math.max(Math.floor(position * paint.last + 0.5), 0), paint.last);
+  const table = paint.table;
+  pixels[at] = table[index * 4] as number;
+  pixels[at + 1] = table[index * 4 + 1] as number;
+  pixels[at + 2] = table[index * 4 + 2] as number;
+  pixels[at + 3] = table[index * 4 + 3] as number;
 }
 
 /** The fields of one glyph, as the 13 values of a glyph in the command list. */

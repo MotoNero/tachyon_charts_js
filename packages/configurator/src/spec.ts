@@ -360,7 +360,7 @@ function readSpec(json: Json): ChartSpec {
     group: optionalText(json.group),
     xAxes: list(json.xAxes).map((axis) => readAxis(axis, 'x')),
     yAxes: list(json.yAxes).map((axis) => readAxis(axis, 'y')),
-    series: list(json.series).map(readSeries),
+    series: list(json.series).map((item, index) => readSeries(item, index)),
     modifiers: list(json.modifiers).map((item, i) => {
       const modifier = isObject(item) ? item : {};
       return {
@@ -436,7 +436,7 @@ function writeAxis(axis: AxisSpec): Json {
 }
 
 const sorted = (values: SpecValues): SpecValues =>
-  Object.fromEntries(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  Object.fromEntries(Object.entries(values).sort(([a], [b]) => Number(a > b) - Number(a < b)));
 
 function writeSpec(spec: ChartSpec): Json {
   return {

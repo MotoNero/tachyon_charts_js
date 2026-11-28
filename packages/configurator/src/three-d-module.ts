@@ -2,7 +2,7 @@
 // ranges and titles of the box and cut planes; the series of the 3D types go into it.
 import type { ChartModule, ChartTypeInfo, ParameterInfo, SampleInfo, SceneSetup, SeriesAxes } from './catalog';
 import { camel } from './build';
-import { num, rgba, str, type CodeWriter } from './code';
+import { num, optionalPart, rgba, str, type CodeWriter } from './code';
 import { spectrumSettings, spectrumSetup } from './instrument-types';
 import { samples3D } from './samples-3d';
 import { modelSamples3D } from './samples-models-3d';
@@ -789,26 +789,15 @@ const model3D: ChartTypeInfo = {
         "s.xAxis(box.from.x, box.to.x, 'x').yAxis(box.from.y, box.to.y, 'y').zAxis(box.from.z, box.to.z, 'z');",
       );
     }
-    const material: string[] = [];
-    if (!flagOf(values, 'lit', true)) {
-      material.push('isLit: false');
-    }
-    if (numberOf(values, 'opacity', 1) !== 1) {
-      material.push(`opacity: ${num(numberOf(values, 'opacity', 1))}`);
-    }
-    if (numberOf(values, 'gloss', 0.18) !== 0.18) {
-      material.push(`gloss: ${num(numberOf(values, 'gloss', 0.18))}`);
-    }
-    if (numberOf(values, 'sharpness', 64) !== 64) {
-      material.push(`sharpness: ${num(numberOf(values, 'sharpness', 64))}`);
-    }
+    const material = modelMaterial(values);
     const look = `{ ${material.join(', ')} }`;
     const colorBy = textOf(values, 'colorBy', modelColors);
     if (colorBy === modelColors) {
       const parts = [colorOption(values), material.length > 0 ? `material: ${look}` : undefined].filter(
         (part) => part !== undefined,
       );
-      result.push(`s.addMesh(${model}.toMesh(${parts.length > 0 ? `{ ${parts.join(', ')} }` : ''}));`);
+      const options = parts.length > 0 ? '{ ' + parts.join(', ') + ' }' : '';
+      result.push(`s.addMesh(${model}.toMesh(${options}));`);
       return result.join('\n');
     }
     const perPoint = colorBy === 'Values' && carries ? `${data}.values` : `${model}.positions.map((place) => place.z)`;
@@ -816,13 +805,32 @@ const model3D: ChartTypeInfo = {
       ? `${valueRangeHelper(writer)}(${perPoint})`
       : `new ${writer.use('DoubleRange')}(${num(numberOf(values, 'scaleFrom', 0))}, ${num(numberOf(values, 'scaleTo', 1))})`;
     const scaleTitle = textOf(values, 'scaleTitle');
-    const title = scaleTitle.length > 0 ? str(scaleTitle) : colorBy === 'Height' ? "'Height'" : 'undefined';
+    const unnamed = colorBy === 'Height' ? "'Height'" : 'undefined';
+    const title = scaleTitle.length > 0 ? str(scaleTitle) : unnamed;
     result.push(
       `s.addMesh(${model}.toValueMesh(${perPoint}, ${writer.use('Colormap')}.builtIn(${str(textOf(values, 'colormap', 'Viridis'))}), ${range}, ${look}, ${title}));`,
     );
     return result.join('\n');
   },
 };
+
+// The parts of the material of a model that differ from the defaults: lit, opaque, gloss 0.18, sharpness 64.
+function modelMaterial(values: SpecValues): string[] {
+  const material: string[] = [];
+  if (!flagOf(values, 'lit', true)) {
+    material.push('isLit: false');
+  }
+  for (const [name, standard] of [
+    ['opacity', 1],
+    ['gloss', 0.18],
+    ['sharpness', 64],
+  ] as const) {
+    if (numberOf(values, name, standard) !== standard) {
+      material.push(`${name}: ${num(numberOf(values, name, standard))}`);
+    }
+  }
+  return material;
+}
 
 const cutBelow = 'Cut below the surface';
 const cutAbove = 'Cut above the surface';
@@ -860,7 +868,7 @@ const surfaceCut: ChartTypeInfo = {
     return [
       '// The surface over -1 to 1, the plane across Y that shows where it cuts without hiding anything, and the curve',
       '// of the cut, which the 2D chart shows.',
-      `const surface = new ${writer.use('Surface3D', threeD)}(${data}, ${unit}, ${unit}${chosen ? `, { ${chosen} }` : ''});`,
+      `const surface = new ${writer.use('Surface3D', threeD)}(${data}, ${unit}, ${unit}${optionalPart(', ', chosen ? '{ ' + chosen + ' }' : undefined)});`,
       `const plane = new ${writer.use('ClipPlane3D', threeD)}(new ${writer.use('Point3D', threeD)}(0, 1, 0), ${num(numberOf(values, 'at', 0.25))}, { hides: false });`,
       `const cut = new ${writer.use('CutCurveFeed', threeD)}(plane, surface);`,
     ].join('\n');
@@ -938,7 +946,7 @@ const spectrumWaterfall: ChartTypeInfo = {
         '    .xAxis(frequency)',
         "    .yAxis(0, 400, 'Spectra ago')",
         `    .zAxis(lowest, ${data}.referenceLevel, 'dBm')`,
-        `    .addWaterfall(${writer.use('Waterfall3D', threeD)}.from(${data}, new ${range}(0, 400), { colormap: ${writer.use('Colormap')}.builtIn(${str(textOf(values, 'colormap', 'Inferno'))}), colorRange: new ${range}(lowest, ${data}.referenceLevel)${style === 'Surface' ? '' : `, style: ${str(camel(style))}`} })),`,
+        `    .addWaterfall(${writer.use('Waterfall3D', threeD)}.from(${data}, new ${range}(0, 400), { colormap: ${writer.use('Colormap')}.builtIn(${str(textOf(values, 'colormap', 'Inferno'))}), colorRange: new ${range}(lowest, ${data}.referenceLevel)${optionalPart(', style: ', style === 'Surface' ? undefined : str(camel(style)))} })),`,
         ');',
       ].join('\n'),
     };
@@ -1102,15 +1110,7 @@ const scene: SceneSetup = {
   },
   end(writer, spec) {
     const values = spec.scene;
-    const result: string[] = [];
-    for (const axis of ['x', 'y', 'z']) {
-      const range = rangeOf(values, axis);
-      if (range) {
-        const title = textOf(values, `${axis}Title`);
-        const named = title.length > 0 ? str(title) : `s.scene.${axis}Axis.title ?? ''`;
-        result.push(`s.${axis}Axis(${num(range[0])}, ${num(range[1])}, ${named});`);
-      }
-    }
+    const result = sceneAxesCode(values);
     const cut = textOf(values, 'cut', 'None');
     const point = (x: number, y: number, z: number): string =>
       `new ${writer.use('Point3D', threeD)}(${num(x)}, ${num(y)}, ${num(z)})`;
@@ -1133,6 +1133,20 @@ const scene: SceneSetup = {
     return result;
   },
 };
+
+// The ranges and titles of the axes of the box a description sets.
+function sceneAxesCode(values: SpecValues): string[] {
+  const result: string[] = [];
+  for (const axis of ['x', 'y', 'z']) {
+    const range = rangeOf(values, axis);
+    if (range) {
+      const title = textOf(values, `${axis}Title`);
+      const named = title.length > 0 ? str(title) : `s.scene.${axis}Axis.title ?? ''`;
+      result.push(`s.${axis}Axis(${num(range[0])}, ${num(range[1])}, ${named});`);
+    }
+  }
+  return result;
+}
 
 /** The 3D charts: one scene per chart with the 3D types in it. */
 export const threeDModule: ChartModule = {

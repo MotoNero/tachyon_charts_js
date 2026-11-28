@@ -376,6 +376,13 @@ export class LineSeries extends ChartSeries {
     this.bucketMap[3] = scaleX;
     this.bucketMap[4] = scaleY;
     this.bucketMap[5] = anchorY;
+    this.walkBuckets(x, y, start, limit, anchorX);
+    return true;
+  }
+
+  // The points from start to limit into buckets of the width in bucketMap, from the anchor; each bucket as it ends.
+  private walkBuckets(x: ArrayLike<number>, y: ArrayLike<number>, start: number, limit: number, anchorX: number): void {
+    const width = this.bucketMap[0] as number;
     let bucket = Number.NaN;
     let low = Number.POSITIVE_INFINITY;
     let high = Number.NEGATIVE_INFINITY;
@@ -392,21 +399,18 @@ export class LineSeries extends ChartSeries {
         high = Number.NEGATIVE_INFINITY;
       }
       const value = y[i] as number;
-      if (Number.isFinite(value)) {
-        if (value < low) {
-          low = value;
-          lowAt = i;
-        }
-        if (value > high) {
-          high = value;
-          highAt = i;
-        }
+      if (Number.isFinite(value) && value < low) {
+        low = value;
+        lowAt = i;
+      }
+      if (Number.isFinite(value) && value > high) {
+        high = value;
+        highAt = i;
       }
     }
     if (!Number.isNaN(bucket)) {
       this.addBucket(bucket, low, high, lowAt <= highAt);
     }
-    return true;
   }
 
   // A bucket: its extremes in the order they came, spread over its width; one without values is a gap.

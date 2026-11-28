@@ -446,7 +446,7 @@ export class GanttSeries extends ChartSeries {
         this.addGroup(frame, state.groupSpans[line] as readonly [number, number], origin, center, half);
         continue;
       }
-      this.addRow(frame, state, entry.row, from, to, origin, center, half);
+      this.addRow(frame, state, entry.row, { from, to, origin, center, half });
     }
     this.built = this.version;
     this.builtFrame = frame;
@@ -495,16 +495,8 @@ export class GanttSeries extends ChartSeries {
   }
 
   // The tasks of a row in the visible time; bars thinner than a pixel that touch the previous one extend it.
-  private addRow(
-    frame: SeriesFrame,
-    state: GanttState,
-    row: number,
-    from: number,
-    to: number,
-    origin: number,
-    center: number,
-    half: number,
-  ): void {
+  private addRow(frame: SeriesFrame, state: GanttState, row: number, view: RowView): void {
+    const { from, to, origin, center, half } = view;
     const tasks = state.byRow[row] as readonly number[];
     let mergeStart = Number.NaN;
     let mergeEnd = Number.NaN;
@@ -625,20 +617,10 @@ export class GanttOverlay extends ChartOverlay {
     const leftPixel = canvas.positionOf(series.xAxis, leftTime) ?? 0;
     const rightPixel = canvas.positionOf(series.xAxis, rightTime) ?? 0;
     const perUnit = rightTime !== leftTime ? Math.abs((rightPixel - leftPixel) / (rightTime - leftTime)) : 0;
+    const labelView: LabelView = { from, to, perUnit, origin, line, pane };
     let labels = 0;
     for (let index = first; index <= last && labels < mostLabels; index++) {
-      labels = this.drawRow(
-        canvas,
-        state,
-        state.lines[index] as GanttLine,
-        from,
-        to,
-        perUnit,
-        origin,
-        line,
-        pane,
-        labels,
-      );
+      labels = this.drawRow(canvas, state, state.lines[index] as GanttLine, labelView, labels);
     }
     this.drawLinks(canvas, state, origin);
     canvas.clip = undefined;
@@ -646,18 +628,8 @@ export class GanttOverlay extends ChartOverlay {
   }
 
   // Rows whose longest task is too narrow for any label are skipped as a whole, except for milestones.
-  private drawRow(
-    canvas: OverlayCanvas,
-    state: GanttState,
-    entry: GanttLine,
-    from: number,
-    to: number,
-    perUnit: number,
-    origin: number,
-    line: number,
-    pane: DipRect,
-    labels: number,
-  ): number {
+  private drawRow(canvas: OverlayCanvas, state: GanttState, entry: GanttLine, view: LabelView, labels: number): number {
+    const { from, to, perUnit, origin, line, pane } = view;
     if (
       entry.isGroup ||
       ((state.longest[entry.row] as number) * perUnit < shortestLabel && state.hasMilestones[entry.row] !== true)
@@ -812,4 +784,24 @@ export function gantt(builder: ChartBuilder, data: GanttData, configure?: (serie
       (chart) => new GanttOverlay(chart.series.find((series) => series instanceof GanttSeries) as GanttSeries),
     )
     .addModifier(() => new GanttModifier());
+}
+
+// What every row of a frame shares when its bars are built: the visible time, the origin, the middle and half height.
+interface RowView {
+  readonly from: number;
+  readonly to: number;
+  readonly origin: number;
+  readonly center: number;
+  readonly half: number;
+}
+
+// What every row shares when its labels are written: the visible time, pixels per unit, the origin, the line height
+// and the pane.
+interface LabelView {
+  readonly from: number;
+  readonly to: number;
+  readonly perUnit: number;
+  readonly origin: number;
+  readonly line: number;
+  readonly pane: DipRect;
 }

@@ -46,7 +46,7 @@ function colorsByLatitudeHelper(writer: CodeWriter): string {
       '// Each country by how far the middle of its box lies from the equator, on the colormap.',
       `async function colorsByLatitude(${writer.parameter('colormap', colormap)}) {`,
       `  const countries = await ${writer.use('WorldMap', geo)}.countries('coarse');`,
-      `  const colors = new Map${writer.language === 'typescript' ? `<string, ${rgba}>` : ''}();`,
+      `  const colors = new Map${writer.language === 'typescript' ? '<string, ' + rgba + '>' : ''}();`,
       '  for (const region of countries.regions) {',
       '    if (region.code.length > 0 && !colors.has(region.code)) {',
       '      colors.set(region.code, colormap.sample(Math.abs((region.bounds.north + region.bounds.south) / 2) / 70));',
@@ -161,7 +161,7 @@ const tileMap: ChartTypeInfo = {
     return [
       '// The countries below the tiles: where no tile is, without a network for instance, they show.',
       `c.addSeries((x, y) => new ${writer.use('GeoMapSeries', geo)}(${data}, ${writer.use('GeoProjection', geo)}.webMercator, x, y), ${str(axes.x)}, ${str(axes.y)});`,
-      `${writer.use('tiles', geo)}(c, ${fromServer ? `new ${source}(${str(url)}, ${str(attribution)})` : `${source}.grid()`});`,
+      `${writer.use('tiles', geo)}(c, ${fromServer ? 'new ' + source + '(' + str(url) + ', ' + str(attribution) + ')' : source + '.grid()'});`,
     ].join('\n');
   },
 };

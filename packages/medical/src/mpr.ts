@@ -41,6 +41,12 @@ import { SegmentationLayer, SegmentationSeries, type MedicalSegmentation } from 
 import { sliceIndex, sliceShape, sliceValue, type MedicalMprPlane } from './slices';
 
 const minimumWindowWidth = 1e-6;
+// The keys 1, 2 and 3 choose the windows of the brain, the bone and the lung.
+const presetKeys = new Map<string, MedicalWindow>([
+  ['D1', CtWindowPresets.brain],
+  ['D2', CtWindowPresets.bone],
+  ['D3', CtWindowPresets.lung],
+]);
 
 // The segmentations put onto the volume of a display, and a number that grows with every change of them or of the place.
 let segmentationOf: (display: MedicalMprDisplay) => {
@@ -319,8 +325,8 @@ export class MedicalMprSlice {
     this.data = new HeatmapData(this.width, this.height);
     const data = display.source.data;
     const spacing = display.source.voxelSpacing;
-    const count = plane === 'axial' ? data.depth : plane === 'coronal' ? data.height : data.width;
-    const step = plane === 'axial' ? spacing.z : plane === 'coronal' ? spacing.y : spacing.x;
+    const count = byPlane(plane, data.depth, data.height, data.width);
+    const step = byPlane(plane, spacing.z, spacing.y, spacing.x);
     this.texts = Array.from(
       { length: count },
       (_, i) => `${String(i + 1)} / ${String(count)} · ${String(Math.round(i * step * 1000) / 1000)} mm`,
@@ -382,11 +388,12 @@ export class MedicalMprSlice {
     const distance = this.sliceDistance;
     const at = clamped * distance;
     this.display.setPosition(
-      this.plane === 'axial'
-        ? new Point3D(position.x, position.y, at)
-        : this.plane === 'coronal'
-          ? new Point3D(position.x, at, position.z)
-          : new Point3D(at, position.y, position.z),
+      byPlane(
+        this.plane,
+        new Point3D(position.x, position.y, at),
+        new Point3D(position.x, at, position.z),
+        new Point3D(at, position.y, position.z),
+      ),
     );
   }
 
@@ -482,11 +489,7 @@ export class MedicalMprSlice {
   /** @internal A place on the slice of an index. */
   slicePosition(index: number): Point3D {
     const at = index * this.sliceDistance;
-    return this.plane === 'axial'
-      ? new Point3D(0, 0, at)
-      : this.plane === 'coronal'
-        ? new Point3D(0, at, 0)
-        : new Point3D(at, 0, 0);
+    return byPlane(this.plane, new Point3D(0, 0, at), new Point3D(0, at, 0), new Point3D(at, 0, 0));
   }
 
   /** @internal The text of the slice shown, such as 97 / 192 · 96 mm. */
@@ -496,7 +499,7 @@ export class MedicalMprSlice {
 
   private get sliceDistance(): number {
     const spacing = this.display.source.voxelSpacing;
-    return this.plane === 'axial' ? spacing.z : this.plane === 'coronal' ? spacing.y : spacing.x;
+    return byPlane(this.plane, spacing.z, spacing.y, spacing.x);
   }
 
   private update(position: Point3D): void {
@@ -710,14 +713,7 @@ class MedicalMprModifier extends ChartModifier {
     if (input.kind !== 'pressed' || input.modifiers !== 0) {
       return 'ignored';
     }
-    const preset =
-      input.key === 'D1'
-        ? CtWindowPresets.brain
-        : input.key === 'D2'
-          ? CtWindowPresets.bone
-          : input.key === 'D3'
-            ? CtWindowPresets.lung
-            : undefined;
+    const preset = presetKeys.get(input.key);
     if (preset) {
       this.slice.display.applyPreset(preset);
       return 'handled';
@@ -984,7 +980,7 @@ export class MedicalCinePlayer {
   }
 
   private slice(plane: MedicalMprPlane): MedicalMprSlice {
-    return plane === 'axial' ? this.display.axial : plane === 'coronal' ? this.display.coronal : this.display.sagittal;
+    return byPlane(plane, this.display.axial, this.display.coronal, this.display.sagittal);
   }
 
   private setPlane(plane: MedicalMprPlane): boolean {
@@ -1018,4 +1014,12 @@ export class MedicalCinePlayer {
       listener();
     }
   }
+}
+
+// The one of three things that belongs to a plane: the axial, the coronal or the sagittal one.
+function byPlane<T>(plane: MedicalMprPlane, axial: T, coronal: T, sagittal: T): T {
+  if (plane === 'axial') {
+    return axial;
+  }
+  return plane === 'coronal' ? coronal : sagittal;
 }

@@ -137,7 +137,7 @@ function nearest(xs: number[], ys: number[], hx: number[], hy: number[], start: 
     best = i;
     bestDistance = distance;
   }
-  return best < 0 ? 0 : best;
+  return Math.max(best, 0);
 }
 
 function crossesRing(xs: number[], ys: number[], corner: number, x: number, y: number): boolean {
@@ -308,6 +308,21 @@ function lowerBound(sorted: ArrayLike<number>, value: number): number {
   return low;
 }
 
+// The columns between each pair of crossings change sides; those inside an odd number of pairs end up inside.
+function markInside(columns: ArrayLike<number>, crossings: readonly number[], inside: Uint8Array): void {
+  inside.fill(0);
+  for (let k = 0; k + 1 < crossings.length; k += 2) {
+    const end = crossings[k + 1] as number;
+    for (
+      let column = lowerBound(columns, crossings[k] as number);
+      column < columns.length && (columns[column] as number) <= end;
+      column++
+    ) {
+      inside[column] = inside[column] === 1 ? 0 : 1;
+    }
+  }
+}
+
 /**
  * Sets the cells of a grid outside the polygons to NaN, row by row between pairs of crossings with all rings.
  * @param values - The values, rows from the first Y, each with one value per column.
@@ -332,17 +347,7 @@ export function maskByPolygons(
       }
     }
     crossings.sort((a, b) => a - b);
-    inside.fill(0);
-    for (let k = 0; k + 1 < crossings.length; k += 2) {
-      const end = crossings[k + 1] as number;
-      for (
-        let column = lowerBound(columns, crossings[k] as number);
-        column < columns.length && (columns[column] as number) <= end;
-        column++
-      ) {
-        inside[column] = inside[column] === 1 ? 0 : 1;
-      }
-    }
+    markInside(columns, crossings, inside);
     const offset = row * columns.length;
     for (let column = 0; column < columns.length; column++) {
       if (inside[column] === 0) {

@@ -145,12 +145,7 @@ export class GeoMap {
    * @throws GeoMapError when the bytes hold no packed map.
    */
   static async load(packed: Uint8Array | ArrayBuffer | Response): Promise<GeoMap> {
-    const raw =
-      packed instanceof Response
-        ? new Uint8Array(await packed.arrayBuffer())
-        : packed instanceof Uint8Array
-          ? packed
-          : new Uint8Array(packed);
+    const raw = packed instanceof Response ? new Uint8Array(await packed.arrayBuffer()) : bytesOf(packed);
     // A server that sends the file with its packing named has the browser unpack it already.
     if (raw[0] !== 0x1f || raw[1] !== 0x8b) {
       return readMap(raw);
@@ -449,3 +444,7 @@ export const WorldMap = {
   /** The notice of the source of the countries, to show with a map. */
   attribution: 'Made with Natural Earth',
 };
+
+function bytesOf(packed: Uint8Array | ArrayBuffer): Uint8Array {
+  return packed instanceof Uint8Array ? packed : new Uint8Array(packed);
+}

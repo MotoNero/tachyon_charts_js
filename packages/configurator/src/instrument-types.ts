@@ -50,8 +50,7 @@ function channelsOf(values: SpecValues): ScopeChannelSetting[] {
     return {
       signal: chosen.length > 0 ? (chosen[c % chosen.length] ?? 0) : c % signals.length,
       volts: scale > 0 ? scale : 1,
-      position:
-        position !== undefined ? Math.min(Math.max(position, -4), 4) : count === 1 ? 0 : 3 - (c * 6) / (count - 1),
+      position: position === undefined ? spreadPosition(c, count) : Math.min(Math.max(position, -4), 4),
     };
   });
 }
@@ -597,3 +596,8 @@ export const instrumentTypes: readonly ChartTypeInfo[] = [
   monitorType,
   digitalType,
 ];
+
+// The channels spread from 3 to -3 divisions; a single one sits in the middle.
+function spreadPosition(channel: number, count: number): number {
+  return count === 1 ? 0 : 3 - (channel * 6) / (count - 1);
+}

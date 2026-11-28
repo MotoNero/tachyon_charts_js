@@ -4,7 +4,7 @@ import type { DipRect, ChartLayoutResult } from '../layout/chart-layout';
 import { DipRect as Rect } from '../layout/chart-layout';
 import type { Point } from '../input/primitives';
 import { chartText } from '../locale/culture';
-import { formatFixed } from '../locale/format';
+import { formatFixed, groupDigits, trimEndOf } from '../locale/format';
 import type { ChartSeries } from '../pipeline/chart-series';
 import type { ValueLabel } from '../pipeline/value-label';
 import type { Rgba8 } from '../render/types';
@@ -35,8 +35,8 @@ function formatValue(value: number): string {
   const group = separator === ',' ? '.' : ',';
   const fixed = formatFixed(value, 3, culture);
   const [whole = '', fraction = ''] = fixed.split(separator);
-  const trimmed = fraction.replace(/0+$/, '');
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+  const trimmed = trimEndOf(fraction, '0');
+  const grouped = groupDigits(whole, group);
   return trimmed.length > 0 ? `${grouped}${separator}${trimmed}` : grouped;
 }
 
@@ -172,6 +172,22 @@ function covers(placed: readonly DipRect[], area: DipRect): boolean {
   );
 }
 
+// The plate of a label at its point: around it, to its right, or above it.
+function labelArea(
+  place: ValueLabel['place'],
+  point: { x: number; y: number },
+  width: number,
+  height: number,
+): DipRect {
+  if (place === 'center') {
+    return new Rect(point.x - width / 2, point.y - height / 2, width, height);
+  }
+  if (place === 'right') {
+    return new Rect(point.x + labelDistance, point.y - height / 2, width, height);
+  }
+  return new Rect(point.x - width / 2, point.y - labelDistance - height, width, height);
+}
+
 /** @internal Writes the values of the points of each series that asks for it, leaving out labels that would overlap. */
 export function drawValueLabels(
   canvas: OverlayCanvas,
@@ -196,14 +212,7 @@ export function drawValueLabels(
       const text = formatValue(label.value);
       const width = canvas.measureWidth(text, canvas.labelSize) + 2 * labelPadding;
       const height = line + labelPadding;
-      let area: DipRect;
-      if (label.place === 'center') {
-        area = new Rect(point.x - width / 2, point.y - height / 2, width, height);
-      } else if (label.place === 'right') {
-        area = new Rect(point.x + labelDistance, point.y - height / 2, width, height);
-      } else {
-        area = new Rect(point.x - width / 2, point.y - labelDistance - height, width, height);
-      }
+      const area = labelArea(label.place, point, width, height);
       if (covers(placed, area)) {
         continue;
       }

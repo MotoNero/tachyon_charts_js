@@ -61,8 +61,14 @@ export function tickPlaces(axis: Axis): number[] {
 }
 
 function addLine(lines: number[], from: Point3D, to: Point3D): void {
-  lines.push(Math.fround(from.x), Math.fround(from.y), Math.fround(from.z));
-  lines.push(Math.fround(to.x), Math.fround(to.y), Math.fround(to.z));
+  lines.push(
+    Math.fround(from.x),
+    Math.fround(from.y),
+    Math.fround(from.z),
+    Math.fround(to.x),
+    Math.fround(to.y),
+    Math.fround(to.z),
+  );
 }
 
 function addRectangle(lines: number[], corner: Point3D, side: Point3D, other: Point3D): void {

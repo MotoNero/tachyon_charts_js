@@ -360,41 +360,7 @@ export class WebGpuFrame implements CommandList {
       if (op.hasClip) {
         setScissor(pass, op, width, height);
       }
-      if (op.kind === Kind.Flat) {
-        pass.setPipeline(pipelines.flat);
-        pass.setVertexBuffer(0, this.vertexBuffer as GPUBuffer);
-        pass.draw(op.count, 1, op.first, 0);
-      } else if (op.kind === Kind.Glyphs) {
-        pass.setPipeline(pipelines.text);
-        pass.setBindGroup(1, this.textureGroup(op.texture as WebGpuTexture));
-        pass.setVertexBuffer(0, this.glyphBuffer as GPUBuffer, op.first * glyphSize, op.count * glyphSize);
-        pass.draw(6, op.count, 0, 0);
-      } else if (op.kind === Kind.Raster) {
-        pass.setPipeline(pipelines.raster);
-        pass.setBindGroup(1, this.valuesGroup(op.texture as WebGpuTexture));
-        pass.setBindGroup(2, this.textureGroup(op.colormap as WebGpuTexture));
-        pass.draw(6, 1, 0, 0);
-      } else if (op.kind === Kind.Image) {
-        pass.setPipeline(pipelines.image);
-        pass.setBindGroup(1, this.textureGroup(op.texture as WebGpuTexture));
-        pass.draw(6, 1, 0, 0);
-      } else if (op.kind === Kind.Markers) {
-        pass.setPipeline(pipelines.marker);
-        pass.setVertexBuffer(0, op.buffer as GPUBuffer, op.first * markerSize, op.count * markerSize);
-        pass.draw(6, op.count, 0, 0);
-      } else {
-        const start = op.first * pointSize;
-        const bytes = (op.count - 1) * pointSize;
-        pass.setVertexBuffer(0, op.buffer as GPUBuffer, start, bytes);
-        pass.setVertexBuffer(1, op.buffer as GPUBuffer, start + pointSize, bytes);
-        if (op.extra > 0) {
-          pass.setPipeline(pipelines.glow);
-          pass.draw(6, op.count - 1, 0, 0);
-          this.device.drawCallCount++;
-        }
-        pass.setPipeline(pipelines.polyline);
-        pass.draw(6, op.count - 1, 0, 0);
-      }
+      this.drawOp(pass, op, pipelines);
       this.device.drawCallCount++;
       if (op.hasClip) {
         pass.setScissorRect(0, 0, width, height);
@@ -403,6 +369,45 @@ export class WebGpuFrame implements CommandList {
     pass.end();
     gpu.queue.submit([encoder.finish()]);
     this.finish();
+  }
+
+  // The draw call of one recorded operation with its pipeline.
+  private drawOp(pass: GPURenderPassEncoder, op: Op, pipelines: ReturnType<typeof this.pipelines.get>): void {
+    if (op.kind === Kind.Flat) {
+      pass.setPipeline(pipelines.flat);
+      pass.setVertexBuffer(0, this.vertexBuffer as GPUBuffer);
+      pass.draw(op.count, 1, op.first, 0);
+    } else if (op.kind === Kind.Glyphs) {
+      pass.setPipeline(pipelines.text);
+      pass.setBindGroup(1, this.textureGroup(op.texture as WebGpuTexture));
+      pass.setVertexBuffer(0, this.glyphBuffer as GPUBuffer, op.first * glyphSize, op.count * glyphSize);
+      pass.draw(6, op.count, 0, 0);
+    } else if (op.kind === Kind.Raster) {
+      pass.setPipeline(pipelines.raster);
+      pass.setBindGroup(1, this.valuesGroup(op.texture as WebGpuTexture));
+      pass.setBindGroup(2, this.textureGroup(op.colormap as WebGpuTexture));
+      pass.draw(6, 1, 0, 0);
+    } else if (op.kind === Kind.Image) {
+      pass.setPipeline(pipelines.image);
+      pass.setBindGroup(1, this.textureGroup(op.texture as WebGpuTexture));
+      pass.draw(6, 1, 0, 0);
+    } else if (op.kind === Kind.Markers) {
+      pass.setPipeline(pipelines.marker);
+      pass.setVertexBuffer(0, op.buffer as GPUBuffer, op.first * markerSize, op.count * markerSize);
+      pass.draw(6, op.count, 0, 0);
+    } else {
+      const start = op.first * pointSize;
+      const bytes = (op.count - 1) * pointSize;
+      pass.setVertexBuffer(0, op.buffer as GPUBuffer, start, bytes);
+      pass.setVertexBuffer(1, op.buffer as GPUBuffer, start + pointSize, bytes);
+      if (op.extra > 0) {
+        pass.setPipeline(pipelines.glow);
+        pass.draw(6, op.count - 1, 0, 0);
+        this.device.drawCallCount++;
+      }
+      pass.setPipeline(pipelines.polyline);
+      pass.draw(6, op.count - 1, 0, 0);
+    }
   }
 
   dispose(): void {

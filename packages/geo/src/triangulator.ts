@@ -295,7 +295,9 @@ class CornerGrid {
     this.cells = new Array<CornerNode[] | undefined>(this.side * this.side);
     for (const each of nodes) {
       const at = this.row(each.y) * this.side + this.column(each.x);
-      (this.cells[at] ??= []).push(each);
+      const cell = this.cells[at] ?? [];
+      this.cells[at] = cell;
+      cell.push(each);
     }
   }
 

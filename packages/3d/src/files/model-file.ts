@@ -155,7 +155,7 @@ function startsWith(bytes: Uint8Array, text: string): boolean {
     return false;
   }
   for (let i = 0; i < text.length; i++) {
-    if (bytes[i] !== text.charCodeAt(i)) {
+    if (bytes[i] !== text.codePointAt(i)) {
       return false;
     }
   }
@@ -180,7 +180,9 @@ function forEachLine(bytes: Uint8Array, read: (line: string, number: number) => 
 // The numbers of the rest of a line, separated by blanks, tabs, commas or semicolons; NaN where a word is no number.
 function numbers(rest: string): number[] {
   const words = rest.split(/[ \t,;]+/).filter((word) => word.length > 0);
-  return words.map((word) => (/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(word) ? Number(word) : Number.NaN));
+  return words.map((word) =>
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(word) ? Number(word) : Number.NaN,
+  );
 }
 
 function finite3(values: readonly number[]): boolean {

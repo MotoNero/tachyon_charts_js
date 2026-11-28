@@ -224,15 +224,8 @@ export class GeoMapSeries extends ChartSeries {
     const top = Math.max(frame.y.toData(bounds.y + bounds.height), frame.y.toData(bounds.y));
     const share = (right - left) / Math.max(this.worldX.length, 1e-12);
     const wanted = Math.min(this.levels.length - 1, levelOf(share));
-    // Until the wanted level is read, the finest coarser one shows, else any that is read.
     this.request(wanted);
-    let level = wanted;
-    while (level > 0 && !this.levels[level]) {
-      level--;
-    }
-    if (!this.levels[level]) {
-      level = this.levels.findIndex((each) => each !== undefined);
-    }
+    const level = this.shownLevel(wanted);
     if (this.seaColor.a > 0) {
       this.addSea(frame);
     }
@@ -246,17 +239,31 @@ export class GeoMapSeries extends ChartSeries {
       }
     }
     if (this.borders.length >= 4) {
-      if (this.borderData.length < this.borders.length) {
-        this.borderData = new Float32Array(this.borders.length);
-      }
-      this.borderData.set(this.borders);
-      const data = this.borderData.subarray(0, this.borders.length);
-      if (!this.buffer || this.buffer.sizeInBytes < data.byteLength) {
-        this.buffer?.dispose();
-        this.buffer = device.createBuffer({ sizeInBytes: Math.max(data.byteLength, 4096), usage: BufferUsage.vertex });
-      }
-      this.buffer.write(0, data);
+      this.uploadBorders(device);
     }
+  }
+
+  // Until the wanted level is read, the finest coarser one shows, else any that is read; -1 while none is.
+  private shownLevel(wanted: number): number {
+    let level = wanted;
+    while (level > 0 && !this.levels[level]) {
+      level--;
+    }
+    return this.levels[level] ? level : this.levels.findIndex((each) => each !== undefined);
+  }
+
+  // The lines of the borders into their buffer, which grows when they do not fit.
+  private uploadBorders(device: RenderDevice): void {
+    if (this.borderData.length < this.borders.length) {
+      this.borderData = new Float32Array(this.borders.length);
+    }
+    this.borderData.set(this.borders);
+    const data = this.borderData.subarray(0, this.borders.length);
+    if (!this.buffer || this.buffer.sizeInBytes < data.byteLength) {
+      this.buffer?.dispose();
+      this.buffer = device.createBuffer({ sizeInBytes: Math.max(data.byteLength, 4096), usage: BufferUsage.vertex });
+    }
+    this.buffer.write(0, data);
   }
 
   /** {@inheritDoc @tachyon-charts/core#ChartSeries.draw} */

@@ -33,7 +33,8 @@ function allocate(count: number, hasColors: boolean): PointCloudArrays {
   }
 }
 
-const numberPattern = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$|^[+-]?(Infinity|NaN)$/;
+const numberPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const wordPattern = /^[+-]?(?:Infinity|NaN)$/;
 
 /** @internal The numbers of a line, separated by blanks, tabs, commas or semicolons, up to the first word that is none. */
 export function takeNumbers(line: string, most = Infinity): number[] {
@@ -42,7 +43,7 @@ export function takeNumbers(line: string, most = Infinity): number[] {
     if (word.length === 0) {
       continue;
     }
-    if (values.length >= most || !numberPattern.test(word)) {
+    if (values.length >= most || !(numberPattern.test(word) || wordPattern.test(word))) {
       break;
     }
     values.push(Number(word));
@@ -149,10 +150,19 @@ const lasHeader = 227;
 const lasLongHeader = 375;
 
 /** Reads a LAS file of the versions 1.0 to 1.4. The header gives the number and size of the records. */
-async function readLas(file: Blob, report?: ReadProgress): Promise<PointCloudArrays> {
-  const length = file.size;
-  const header = new DataView(await file.slice(0, Math.min(lasLongHeader, length)).arrayBuffer());
-  const sign = header.byteLength >= 4 ? String.fromCharCode(...new Uint8Array(header.buffer, 0, 4)) : '';
+// What the header of a LAS file says about its points.
+interface LasLayout {
+  readonly offset: number;
+  readonly record: number;
+  readonly count: number;
+  readonly scale: [number, number, number];
+  readonly origin: [number, number, number];
+  readonly colorAt: number;
+}
+
+// The header of a LAS file, checked against the size of the file.
+function readLasHeader(header: DataView, length: number): LasLayout {
+  const sign = header.byteLength >= 4 ? String.fromCodePoint(...new Uint8Array(header.buffer, 0, 4)) : '';
   if (header.byteLength < lasHeader || sign !== 'LASF') {
     throw new PointFileError("This is no LAS file: it does not start with 'LASF'.");
   }
@@ -163,18 +173,9 @@ async function readLas(file: Blob, report?: ReadProgress): Promise<PointCloudArr
   if (format > 10) {
     throw new PointFileError(`The point format ${String(format)} is unknown.`);
   }
-  const minor = header.getUint8(25);
-  const headerSize = header.getUint16(94, true);
   const offset = header.getUint32(96, true);
   const record = header.getUint16(105, true);
-  let count = header.getUint32(107, true);
-  if (minor >= 4 && headerSize >= lasLongHeader && header.byteLength >= lasLongHeader) {
-    const longCount = header.getBigUint64(247, true);
-    if (longCount > BigInt(length)) {
-      throw new PointFileError(`The file is cut off or damaged: the header claims ${String(longCount)} points.`);
-    }
-    count = Number(longCount);
-  }
+  const count = lasCount(header, length);
   const smallest = lasSizes[format] as number;
   if (record < smallest) {
     throw new PointFileError(
@@ -199,43 +200,76 @@ async function readLas(file: Blob, report?: ReadProgress): Promise<PointCloudArr
   ) {
     throw new PointFileError('The scale or offset in the header of the LAS file is invalid.');
   }
-  const colorAt = lasColors[format] as number;
-  const data = allocate(count, colorAt >= 0);
+  return { offset, record, count, scale, origin, colorAt: lasColors[format] as number };
+}
+
+// The number of points: from 1.4 on the long count of the long header, else the count of the short one.
+function lasCount(header: DataView, length: number): number {
+  const minor = header.getUint8(25);
+  const headerSize = header.getUint16(94, true);
+  if (minor >= 4 && headerSize >= lasLongHeader && header.byteLength >= lasLongHeader) {
+    const longCount = header.getBigUint64(247, true);
+    if (longCount > BigInt(length)) {
+      throw new PointFileError(`The file is cut off or damaged: the header claims ${String(longCount)} points.`);
+    }
+    return Number(longCount);
+  }
+  return header.getUint32(107, true);
+}
+
+// The format asks for 16 bits per color, yet many files store 8. The first points tell which it is.
+function lasColorShift(view: DataView, take: number, layout: LasLayout): number {
+  for (let i = 0; i < Math.min(take, 4096); i++) {
+    const at = i * layout.record + layout.colorAt;
+    if (view.getUint16(at, true) > 255 || view.getUint16(at + 2, true) > 255 || view.getUint16(at + 4, true) > 255) {
+      return 8;
+    }
+  }
+  return 0;
+}
+
+// The points of a slice of records into their places, from `done` on.
+function storeLasPoints(
+  view: DataView,
+  take: number,
+  layout: LasLayout,
+  data: PointCloudArrays,
+  done: number,
+  shift: number,
+): void {
+  const { record, scale, origin, colorAt } = layout;
+  for (let i = 0; i < take; i++) {
+    const at = i * record;
+    data.x[done + i] = view.getInt32(at, true) * scale[0] + origin[0];
+    data.y[done + i] = view.getInt32(at + 4, true) * scale[1] + origin[1];
+    data.z[done + i] = view.getInt32(at + 8, true) * scale[2] + origin[2];
+    if (data.colors) {
+      const c = at + colorAt;
+      const place = (done + i) * 4;
+      data.colors[place] = (view.getUint16(c, true) >> shift) & 255;
+      data.colors[place + 1] = (view.getUint16(c + 2, true) >> shift) & 255;
+      data.colors[place + 2] = (view.getUint16(c + 4, true) >> shift) & 255;
+      data.colors[place + 3] = 255;
+    }
+  }
+}
+
+async function readLas(file: Blob, report?: ReadProgress): Promise<PointCloudArrays> {
+  const length = file.size;
+  const header = new DataView(await file.slice(0, Math.min(lasLongHeader, length)).arrayBuffer());
+  const layout = readLasHeader(header, length);
+  const { offset, record, count } = layout;
+  const data = allocate(count, layout.colorAt >= 0);
   const perRead = Math.max(1, Math.floor(sliceBytes / record));
   let shift = -1;
   for (let done = 0; done < count;) {
     const take = Math.min(perRead, count - done);
     const start = offset + done * record;
     const view = new DataView(await file.slice(start, start + take * record).arrayBuffer());
-    // The format asks for 16 bits per color, yet many files store 8. The first points tell which it is.
-    if (shift < 0 && colorAt >= 0) {
-      shift = 0;
-      for (let i = 0; i < Math.min(take, 4096); i++) {
-        const at = i * record + colorAt;
-        if (
-          view.getUint16(at, true) > 255 ||
-          view.getUint16(at + 2, true) > 255 ||
-          view.getUint16(at + 4, true) > 255
-        ) {
-          shift = 8;
-          break;
-        }
-      }
+    if (shift < 0) {
+      shift = layout.colorAt >= 0 ? lasColorShift(view, take, layout) : 0;
     }
-    for (let i = 0; i < take; i++) {
-      const at = i * record;
-      data.x[done + i] = view.getInt32(at, true) * scale[0] + origin[0];
-      data.y[done + i] = view.getInt32(at + 4, true) * scale[1] + origin[1];
-      data.z[done + i] = view.getInt32(at + 8, true) * scale[2] + origin[2];
-      if (data.colors) {
-        const c = at + colorAt;
-        const place = (done + i) * 4;
-        data.colors[place] = (view.getUint16(c, true) >> shift) & 255;
-        data.colors[place + 1] = (view.getUint16(c + 2, true) >> shift) & 255;
-        data.colors[place + 2] = (view.getUint16(c + 4, true) >> shift) & 255;
-        data.colors[place + 3] = 255;
-      }
-    }
+    storeLasPoints(view, take, layout, data, done, shift);
     done += take;
     report?.(done / count);
   }
@@ -301,117 +335,160 @@ function readPlyValue(view: DataView, at: number, type: PlyType, little: boolean
   }
 }
 
-/** Reads the vertices of a PLY file, as text or binary in either byte order; faces and other parts stay unread. */
-async function readPly(file: Blob, report?: ReadProgress): Promise<PointCloudArrays> {
-  const head = new Uint8Array(await file.slice(0, Math.min(longestPlyHeader, file.size)).arrayBuffer());
-  let position = 0;
-  const readLine = (): string => {
-    const end = head.indexOf(10, position);
-    if (end < 0) {
-      throw new PointFileError(
-        position >= longestPlyHeader
-          ? 'The header of the PLY file does not end.'
-          : 'The header of the PLY file ends early.',
-      );
-    }
-    const line = new TextDecoder().decode(head.subarray(position, end)).replace(/\r$/, '');
-    position = end + 1;
-    return line;
+// What the header of a PLY file says: the format, the properties of a vertex and where the vertices start.
+interface PlyHeader {
+  format: 'ascii' | 'little' | 'big' | undefined;
+  readonly properties: PlyProperty[];
+  element: string | undefined;
+  elementCount: number;
+  vertices: number;
+  offset: number;
+  fixedSize: boolean;
+  skipped: number;
+  skippedBytes: number;
+  vertexDone: boolean;
+  vertexRecord: number;
+  position: number;
+}
+
+// The lines of the header up to its end, read from its start.
+function readPlyHeader(head: Uint8Array): PlyHeader {
+  const header: PlyHeader = {
+    format: undefined,
+    properties: [],
+    element: undefined,
+    elementCount: 0,
+    vertices: -1,
+    offset: 0,
+    fixedSize: true,
+    skipped: 0,
+    skippedBytes: 0,
+    vertexDone: false,
+    vertexRecord: 0,
+    position: 0,
   };
-  if (readLine() !== 'ply') {
+  if (readPlyLine(head, header) !== 'ply') {
     throw new PointFileError("This is no PLY file: the first line must be 'ply'.");
   }
-  let format: 'ascii' | 'little' | 'big' | undefined;
-  const properties: PlyProperty[] = [];
-  let element: string | undefined;
-  let elementCount = 0;
-  let vertices = -1;
-  let offset = 0;
-  let fixedSize = true;
-  let skipped = 0;
-  let skippedBytes = 0;
-  let vertexDone = false;
-  let vertexRecord = 0;
-  const closeElement = (): void => {
-    if (element === 'vertex') {
-      vertexRecord = offset;
-      vertexDone = true;
-    } else if (element !== undefined && !vertexDone) {
-      if (!fixedSize) {
-        throw new PointFileError(
-          `The element '${element}' with lists comes before the vertices, which is not supported.`,
-        );
-      }
-      skipped += elementCount;
-      skippedBytes += elementCount * offset;
-    }
-    offset = 0;
-    fixedSize = true;
-  };
-  for (;;) {
-    const line = readLine();
-    const words = line.split(' ').filter((word) => word.length > 0);
-    if (line === 'end_header') {
-      break;
-    }
-    const first = words[0];
-    if (first === undefined || first === 'comment' || first === 'obj_info') {
-      continue;
-    }
-    if (first === 'format' && words.length >= 2) {
-      const name = words[1];
-      if (name === 'ascii') {
-        format = 'ascii';
-      } else if (name === 'binary_little_endian') {
-        format = 'little';
-      } else if (name === 'binary_big_endian') {
-        format = 'big';
-      } else {
-        throw new PointFileError(`The PLY format '${name ?? ''}' is unknown.`);
-      }
-    } else if (first === 'element' && words.length >= 3) {
-      closeElement();
-      const text = words[2] as string;
-      if (!/^\d+$/.test(text)) {
-        throw new PointFileError(`The element '${words[1] as string}' has no valid number: '${text}'.`);
-      }
-      elementCount = Number(text);
-      if (elementCount > largestCount) {
-        throw new PointFileError(
-          `The file is cut off or damaged: the element '${words[1] as string}' claims ${text} entries.`,
-        );
-      }
-      element = words[1];
-      if (element === 'vertex') {
-        vertices = elementCount;
-      }
-    } else if (first === 'property' && words.length >= 3) {
-      if (words[1] === 'list') {
-        if (element === 'vertex') {
-          throw new PointFileError('Vertices with lists are not supported.');
-        }
-        fixedSize = false;
-        continue;
-      }
-      const type = plyTypes[words[1] as string];
-      if (!type) {
-        throw new PointFileError(`The PLY type '${words[1] as string}' is unknown.`);
-      }
-      if (element === 'vertex') {
-        properties.push({ name: words[2] as string, type, offset });
-      }
-      offset += plySizes[type];
-    } else {
-      throw new PointFileError(`The PLY header holds an unknown line: '${line}'.`);
-    }
+  for (let line = readPlyLine(head, header); line !== 'end_header'; line = readPlyLine(head, header)) {
+    applyPlyLine(header, line);
   }
-  closeElement();
-  if (!format) {
+  closePlyElement(header);
+  if (!header.format) {
     throw new PointFileError('The header of the PLY file names no format.');
   }
-  if (vertices < 0) {
+  if (header.vertices < 0) {
     throw new PointFileError("The PLY file has no element 'vertex'.");
   }
+  return header;
+}
+
+function readPlyLine(head: Uint8Array, header: PlyHeader): string {
+  const end = head.indexOf(10, header.position);
+  if (end < 0) {
+    throw new PointFileError(
+      header.position >= longestPlyHeader
+        ? 'The header of the PLY file does not end.'
+        : 'The header of the PLY file ends early.',
+    );
+  }
+  const line = new TextDecoder().decode(head.subarray(header.position, end)).replace(/\r$/, '');
+  header.position = end + 1;
+  return line;
+}
+
+// One line of the header: the format, an element, a property; comments and object information count for nothing.
+function applyPlyLine(header: PlyHeader, line: string): void {
+  const words = line.split(' ').filter((word) => word.length > 0);
+  const first = words[0];
+  if (first === undefined || first === 'comment' || first === 'obj_info') {
+    return;
+  }
+  if (first === 'format' && words.length >= 2) {
+    header.format = plyFormat(words[1] as string);
+  } else if (first === 'element' && words.length >= 3) {
+    openPlyElement(header, words[1] as string, words[2] as string);
+  } else if (first === 'property' && words.length >= 3) {
+    addPlyProperty(header, words[1] as string, words[2] as string);
+  } else {
+    throw new PointFileError(`The PLY header holds an unknown line: '${line}'.`);
+  }
+}
+
+function plyFormat(name: string): 'ascii' | 'little' | 'big' {
+  if (name === 'ascii') {
+    return 'ascii';
+  }
+  if (name === 'binary_little_endian') {
+    return 'little';
+  }
+  if (name === 'binary_big_endian') {
+    return 'big';
+  }
+  throw new PointFileError(`The PLY format '${name}' is unknown.`);
+}
+
+function openPlyElement(header: PlyHeader, name: string, text: string): void {
+  closePlyElement(header);
+  if (!/^\d+$/.test(text)) {
+    throw new PointFileError(`The element '${name}' has no valid number: '${text}'.`);
+  }
+  header.elementCount = Number(text);
+  if (header.elementCount > largestCount) {
+    throw new PointFileError(`The file is cut off or damaged: the element '${name}' claims ${text} entries.`);
+  }
+  header.element = name;
+  if (name === 'vertex') {
+    header.vertices = header.elementCount;
+  }
+}
+
+function addPlyProperty(header: PlyHeader, kind: string, name: string): void {
+  if (kind === 'list') {
+    if (header.element === 'vertex') {
+      throw new PointFileError('Vertices with lists are not supported.');
+    }
+    header.fixedSize = false;
+    return;
+  }
+  const type = plyTypes[kind];
+  if (!type) {
+    throw new PointFileError(`The PLY type '${kind}' is unknown.`);
+  }
+  if (header.element === 'vertex') {
+    header.properties.push({ name, type, offset: header.offset });
+  }
+  header.offset += plySizes[type];
+}
+
+// The end of an element: the size of a vertex, or the entries and bytes of an element before the vertices to skip.
+function closePlyElement(header: PlyHeader): void {
+  if (header.element === 'vertex') {
+    header.vertexRecord = header.offset;
+    header.vertexDone = true;
+  } else if (header.element !== undefined && !header.vertexDone) {
+    if (!header.fixedSize) {
+      throw new PointFileError(
+        `The element '${header.element}' with lists comes before the vertices, which is not supported.`,
+      );
+    }
+    header.skipped += header.elementCount;
+    header.skippedBytes += header.elementCount * header.offset;
+  }
+  header.offset = 0;
+  header.fixedSize = true;
+}
+
+// Where x, y, z and the colors are among the properties; colors only when all three are there.
+interface PlyColumns {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly colors: readonly [number, number, number] | undefined;
+  readonly areShares: boolean;
+}
+
+function plyColumns(properties: readonly PlyProperty[]): PlyColumns {
   const find = (name: string): number | undefined => {
     const index = properties.findIndex((property) => property.name === name);
     return index >= 0 ? index : undefined;
@@ -422,69 +499,81 @@ async function readPly(file: Blob, report?: ReadProgress): Promise<PointCloudArr
   if (x === undefined || y === undefined || z === undefined) {
     throw new PointFileError('The vertices of the PLY file need the properties x, y and z.');
   }
-  let red = find('red') ?? find('diffuse_red');
-  let green = find('green') ?? find('diffuse_green');
-  let blue = find('blue') ?? find('diffuse_blue');
+  const red = find('red') ?? find('diffuse_red');
+  const green = find('green') ?? find('diffuse_green');
+  const blue = find('blue') ?? find('diffuse_blue');
   if (red === undefined || green === undefined || blue === undefined) {
-    red = green = blue = undefined;
+    return { x, y, z, colors: undefined, areShares: false };
   }
-  const redType = red === undefined ? undefined : (properties[red] as PlyProperty).type;
-  const areShares = redType === 'float32' || redType === 'float64';
-  const remaining = file.size - position;
-  if (format !== 'ascii' && skippedBytes + vertices * vertexRecord > remaining) {
-    throw new PointFileError(
-      `The file is cut off: ${String(vertices)} points need ${String(vertices * vertexRecord)} bytes, but ${String(remaining)} are left.`,
+  const redType = (properties[red] as PlyProperty).type;
+  return { x, y, z, colors: [red, green, blue], areShares: redType === 'float32' || redType === 'float64' };
+}
+
+// The values of a vertex into its place; colors as bytes, from shares of one where they are floats.
+function storePlyVertex(data: PointCloudArrays, columns: PlyColumns, values: readonly number[], at: number): void {
+  data.x[at] = values[columns.x] as number;
+  data.y[at] = values[columns.y] as number;
+  data.z[at] = values[columns.z] as number;
+  if (data.colors && columns.colors) {
+    const colorOf = (value: number): number => toByte(columns.areShares ? value * 255 : value);
+    const [red, green, blue] = columns.colors;
+    data.colors.set(
+      [colorOf(values[red] as number), colorOf(values[green] as number), colorOf(values[blue] as number), 255],
+      at * 4,
     );
   }
-  if (format === 'ascii' && vertices > remaining) {
-    throw new PointFileError(`The file is cut off: it cannot hold ${String(vertices)} points as text.`);
-  }
-  const data = allocate(vertices, red !== undefined);
-  const colorOf = (value: number): number => toByte(areShares ? value * 255 : value);
-  const store = (values: readonly number[], at: number): void => {
-    data.x[at] = values[x] as number;
-    data.y[at] = values[y] as number;
-    data.z[at] = values[z] as number;
-    if (data.colors && red !== undefined && green !== undefined && blue !== undefined) {
-      data.colors.set(
-        [colorOf(values[red] as number), colorOf(values[green] as number), colorOf(values[blue] as number), 255],
-        at * 4,
-      );
-    }
-  };
-  if (format === 'ascii') {
-    let at = 0;
-    await forEachLine(
-      file,
-      position,
-      (line) => {
-        if (at < skipped) {
-          at++;
-        } else if (at < skipped + vertices && line.length > 0) {
-          const values = takeNumbers(line, properties.length);
-          if (values.length < properties.length) {
-            throw new PointFileError(
-              `Point ${String(at - skipped + 1)} of the PLY file needs ${String(properties.length)} numbers.`,
-            );
-          }
-          store(values, at - skipped);
-          at++;
-        } else if (at >= skipped + vertices) {
-          return false;
+}
+
+// The vertices of a PLY file as text: the entries of earlier elements skipped, one vertex per line.
+async function readPlyText(
+  file: Blob,
+  header: PlyHeader,
+  data: PointCloudArrays,
+  report: ReadProgress | undefined,
+): Promise<void> {
+  const { skipped, vertices, properties } = header;
+  const columns = plyColumns(properties);
+  let at = 0;
+  await forEachLine(
+    file,
+    header.position,
+    (line) => {
+      if (at < skipped) {
+        at++;
+      } else if (at < skipped + vertices && line.length > 0) {
+        const values = takeNumbers(line, properties.length);
+        if (values.length < properties.length) {
+          throw new PointFileError(
+            `Point ${String(at - skipped + 1)} of the PLY file needs ${String(properties.length)} numbers.`,
+          );
         }
-        return undefined;
-      },
-      report,
-    );
-    if (at < skipped + vertices) {
-      throw new PointFileError(`The file is cut off: it holds ${String(at - skipped)} of ${String(vertices)} points.`);
-    }
-    return data;
+        storePlyVertex(data, columns, values, at - skipped);
+        at++;
+      } else if (at >= skipped + vertices) {
+        return false;
+      }
+      return undefined;
+    },
+    report,
+  );
+  if (at < skipped + vertices) {
+    throw new PointFileError(`The file is cut off: it holds ${String(at - skipped)} of ${String(vertices)} points.`);
   }
-  const little = format === 'little';
+}
+
+// The vertices of a binary PLY file, in slices of records.
+async function readPlyBinary(
+  file: Blob,
+  header: PlyHeader,
+  data: PointCloudArrays,
+  report: ReadProgress | undefined,
+): Promise<void> {
+  const { vertices, vertexRecord, properties } = header;
+  const columns = plyColumns(properties);
+  const little = header.format === 'little';
   const perRead = Math.max(1, Math.floor(sliceBytes / Math.max(vertexRecord, 1)));
   const values = new Array<number>(properties.length).fill(0);
-  const start = position + skippedBytes;
+  const start = header.position + header.skippedBytes;
   for (let done = 0; done < vertices;) {
     const take = Math.min(perRead, vertices - done);
     const from = start + done * vertexRecord;
@@ -494,10 +583,33 @@ async function readPly(file: Blob, report?: ReadProgress): Promise<PointCloudArr
       properties.forEach((property, i) => {
         values[i] = readPlyValue(view, base + property.offset, property.type, little);
       });
-      store(values, done + record);
+      storePlyVertex(data, columns, values, done + record);
     }
     done += take;
     report?.(done / vertices);
+  }
+}
+
+/** Reads the vertices of a PLY file, as text or binary in either byte order; faces and other parts stay unread. */
+async function readPly(file: Blob, report?: ReadProgress): Promise<PointCloudArrays> {
+  const head = new Uint8Array(await file.slice(0, Math.min(longestPlyHeader, file.size)).arrayBuffer());
+  const header = readPlyHeader(head);
+  const columns = plyColumns(header.properties);
+  const { vertices, vertexRecord, skippedBytes } = header;
+  const remaining = file.size - header.position;
+  if (header.format !== 'ascii' && skippedBytes + vertices * vertexRecord > remaining) {
+    throw new PointFileError(
+      `The file is cut off: ${String(vertices)} points need ${String(vertices * vertexRecord)} bytes, but ${String(remaining)} are left.`,
+    );
+  }
+  if (header.format === 'ascii' && vertices > remaining) {
+    throw new PointFileError(`The file is cut off: it cannot hold ${String(vertices)} points as text.`);
+  }
+  const data = allocate(vertices, columns.colors !== undefined);
+  if (header.format === 'ascii') {
+    await readPlyText(file, header, data, report);
+  } else {
+    await readPlyBinary(file, header, data, report);
   }
   return data;
 }

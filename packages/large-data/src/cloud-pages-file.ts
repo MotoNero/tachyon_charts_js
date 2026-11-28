@@ -153,6 +153,99 @@ export interface CloudPagesBuildOptions {
   readonly isStopped?: () => boolean;
 }
 
+// The box of all points of the columns and their number; the unit box when there are none; undefined when stopped.
+async function boxOf(
+  file: ColumnFile,
+  columns: readonly [number, number, number],
+  isStopped: (() => boolean) | undefined,
+): Promise<{ low: number[]; high: number[]; total: number } | undefined> {
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  let total = 0;
+  const finished = await eachPoint(
+    file,
+    columns,
+    (x, y, z) => {
+      low[0] = Math.min(low[0] as number, x);
+      low[1] = Math.min(low[1] as number, y);
+      low[2] = Math.min(low[2] as number, z);
+      high[0] = Math.max(high[0] as number, x);
+      high[1] = Math.max(high[1] as number, y);
+      high[2] = Math.max(high[2] as number, z);
+      total++;
+    },
+    isStopped,
+  );
+  if (!finished) {
+    return undefined;
+  }
+  return total === 0 ? { low: [0, 0, 0], high: [1, 1, 1], total } : { low, high, total };
+}
+
+// The pages as the nodes of an octree over the cells, in the order of the curve: a node with at most a page of
+// points, or a single cell, becomes pages of its points; a larger one splits into its eight children.
+function splitPages(before: Float64Array, cells: number): { pageFirst: number[]; pageCount: number[] } {
+  const pageFirst: number[] = [];
+  const pageCount: number[] = [];
+  const split = (start: number, size: number): void => {
+    const begin = before[start] as number;
+    const stop = before[start + size] as number;
+    if (stop === begin) {
+      return;
+    }
+    if (stop - begin <= cloudPageSize || size === 1) {
+      for (let first = begin; first < stop; first += cloudPageSize) {
+        pageFirst.push(first);
+        pageCount.push(Math.min(cloudPageSize, stop - first));
+      }
+      return;
+    }
+    const child = size / 8;
+    for (let i = 0; i < 8; i++) {
+      split(start + i * child, child);
+    }
+  };
+  split(0, cells);
+  return { pageFirst, pageCount };
+}
+
+// The end of a band of whole pages whose points fit, at least one page.
+function bandEndOf(
+  pageFirst: readonly number[],
+  pageCount: readonly number[],
+  first: number,
+  bandPoints: number,
+): number {
+  let end = first + 1;
+  while (
+    end < pageFirst.length &&
+    (pageFirst[end] as number) + (pageCount[end] as number) - (pageFirst[first] as number) <= bandPoints
+  ) {
+    end++;
+  }
+  return end;
+}
+
+// The points of a page mixed in the order of System.Random(page), and their box.
+function mixPage(points: Float32Array, from: number, count: number, page: number): { lo: number[]; hi: number[] } {
+  const random = new SeededRandom(page);
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = count - 1; i >= 0; i--) {
+    const j = random.nextInt(i + 1);
+    for (let k = 0; k < 3; k++) {
+      const a = (from + i) * 3 + k;
+      const b = (from + j) * 3 + k;
+      const kept = points[a] as number;
+      points[a] = points[b] as number;
+      points[b] = kept;
+      lo[k] = Math.min(lo[k] as number, points[a]);
+      hi[k] = Math.max(hi[k] as number, points[a]);
+    }
+  }
+  return { lo, hi };
+}
+
 /**
  * Sorts the points of three columns into pages and writes them into a store, as CloudPages of the .NET version: the
  * box of all points, the points per cell of a grid of 256 per side, the pages as the nodes of an octree over the cells
@@ -167,31 +260,11 @@ export async function buildCloudPages(
 ): Promise<CloudPagesHeader | undefined> {
   const { isStopped, onProgress } = options;
   const fingerprint = await cloudPagesFingerprint(file, columns);
-  const low = [Infinity, Infinity, Infinity];
-  const high = [-Infinity, -Infinity, -Infinity];
-  let total = 0;
-  if (
-    !(await eachPoint(
-      file,
-      columns,
-      (x, y, z) => {
-        low[0] = Math.min(low[0] as number, x);
-        low[1] = Math.min(low[1] as number, y);
-        low[2] = Math.min(low[2] as number, z);
-        high[0] = Math.max(high[0] as number, x);
-        high[1] = Math.max(high[1] as number, y);
-        high[2] = Math.max(high[2] as number, z);
-        total++;
-      },
-      isStopped,
-    ))
-  ) {
+  const box = await boxOf(file, columns, isStopped);
+  if (!box) {
     return undefined;
   }
-  if (total === 0) {
-    low.splice(0, 3, 0, 0, 0);
-    high.splice(0, 3, 1, 1, 1);
-  }
+  const { low, high, total } = box;
   const scale = [0, 1, 2].map((i) => {
     const span = (high[i] as number) - (low[i] as number);
     return 1 / (span > 0 ? span : 1);
@@ -226,40 +299,14 @@ export async function buildCloudPages(
     starts[cell] = before[code] as number;
     before[code + 1] = (before[code] as number) + (counts[cell] as number);
   }
-  const pageFirst: number[] = [];
-  const pageCount: number[] = [];
-  const split = (start: number, size: number): void => {
-    const count = (before[start + size] as number) - (before[start] as number);
-    if (count === 0) {
-      return;
-    }
-    if (count <= cloudPageSize || size === 1) {
-      for (let first = before[start] as number; first < (before[start + size] as number); first += cloudPageSize) {
-        pageFirst.push(first);
-        pageCount.push(Math.min(cloudPageSize, (before[start + size] as number) - first));
-      }
-      return;
-    }
-    const child = size / 8;
-    for (let i = 0; i < 8; i++) {
-      split(start + i * child, child);
-    }
-  };
-  split(0, cells);
+  const { pageFirst, pageCount } = splitPages(before, cells);
   const pages = pageFirst.length;
   const pointsStart = cloudPagesHeaderSize + pages * cloudPageBytes;
   const table = new Uint8Array(pages * cloudPageBytes);
   const tableView = new DataView(table.buffer);
   const bandPoints = Math.max(cloudPageSize, options.bandPoints ?? 1 << 25);
   for (let first = 0; first < pages;) {
-    // A band of whole pages whose points fit, at least one page.
-    let end = first + 1;
-    while (
-      end < pages &&
-      (pageFirst[end] as number) + (pageCount[end] as number) - (pageFirst[first] as number) <= bandPoints
-    ) {
-      end++;
-    }
+    const end = bandEndOf(pageFirst, pageCount, first, bandPoints);
     const bandStart = pageFirst[first] as number;
     const bandEnd = (pageFirst[end - 1] as number) + (pageCount[end - 1] as number);
     const points = new Float32Array((bandEnd - bandStart) * 3);
@@ -284,21 +331,7 @@ export async function buildCloudPages(
     for (let page = first; page < end; page++) {
       const from = (pageFirst[page] as number) - bandStart;
       const count = pageCount[page] as number;
-      const random = new SeededRandom(page);
-      const lo = [Infinity, Infinity, Infinity];
-      const hi = [-Infinity, -Infinity, -Infinity];
-      for (let i = count - 1; i >= 0; i--) {
-        const j = random.nextInt(i + 1);
-        for (let k = 0; k < 3; k++) {
-          const a = (from + i) * 3 + k;
-          const b = (from + j) * 3 + k;
-          const kept = points[a] as number;
-          points[a] = points[b] as number;
-          points[b] = kept;
-          lo[k] = Math.min(lo[k] as number, points[a]);
-          hi[k] = Math.max(hi[k] as number, points[a]);
-        }
-      }
+      const { lo, hi } = mixPage(points, from, count, page);
       const entry = page * cloudPageBytes;
       tableView.setBigInt64(entry, BigInt(pointsStart + (pageFirst[page] as number) * 12), true);
       tableView.setInt32(entry + 8, count, true);

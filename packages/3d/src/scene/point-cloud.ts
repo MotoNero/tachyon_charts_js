@@ -132,7 +132,10 @@ export class PointCloud3D {
   get version(): number {
     // Pages are built in the background; their progress asks for pictures, so that the chart follows it.
     const pages = this.pages;
-    return this.stamp + (pages ? Math.trunc(pages.share * 100) + (pages.isComplete ? 1 : 0) : 0);
+    if (!pages) {
+      return this.stamp;
+    }
+    return this.stamp + Math.trunc(pages.share * 100) + (pages.isComplete ? 1 : 0);
   }
 
   /** @internal Whether the points exist. */

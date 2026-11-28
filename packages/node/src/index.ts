@@ -74,7 +74,8 @@ export function nodeTextEngine(): TextEngine {
     tried.add(key);
     const file = faces[key];
     const source = fontSources[key];
-    const path = file ? fileURLToPath(new URL(file, fonts)) : source ? pathOf(source) : undefined;
+    const fromSource = source ? pathOf(source) : undefined;
+    const path = file ? fileURLToPath(new URL(file, fonts)) : fromSource;
     if (path && existsSync(path)) {
       const bytes = readFileSync(path);
       // Fonts packed with gzip, as the symbols, unpack here.

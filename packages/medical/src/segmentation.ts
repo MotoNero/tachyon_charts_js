@@ -12,6 +12,7 @@ import {
   type RenderDevice,
   type Rgba8,
   type SeriesFrame,
+  roundHalfEven,
 } from '@tachyon-charts/core';
 import { Point3D, TransferFunction3D, Volume3D, VolumeData, type TransferPoint3D } from '@tachyon-charts/3d';
 import {
@@ -369,12 +370,6 @@ export class AlignedSegmentation {
   }
 }
 
-// Math.Round of .NET rounds halves to even.
-function roundHalfEven(value: number): number {
-  const floor = Math.floor(value);
-  return value - floor === 0.5 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(value);
-}
-
 /** @internal A segmentation put onto a volume, with its volumes for 3D charts. */
 export class SegmentationLayer {
   readonly aligned: AlignedSegmentation;
@@ -481,7 +476,7 @@ export class SegmentationLayer {
 
 /** @internal The labels on a slice in their colours, over the values. */
 export class SegmentationSeries extends ChartSeries {
-  private pixels: Uint8Array;
+  private readonly pixels: Uint8Array;
   private texture: GpuTexture | undefined;
   private uploaded = -1;
   private bounds: PixelRect = { x: 0, y: 0, width: 0, height: 0 };

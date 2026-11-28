@@ -1,6 +1,6 @@
 // Pieces of the code of a series that several types share.
 import { parseColor } from './catalog';
-import { rgba, str } from './code';
+import { indentLines, rgba, str, type CodeWriter } from './code';
 import { textOf, type SeriesSpec, type SpecValues } from './spec';
 
 /** @internal A color of the parameters as code, or undefined for none. */
@@ -41,5 +41,15 @@ export function madeWith(make: string, name: string, assignments: readonly strin
   if (assignments.length === 0) {
     return make;
   }
-  return `(() => {\n  const ${name} = ${make};\n${assignments.map((line) => `  ${name}.${line};`).join('\n')}\n  return ${name};\n})()`;
+  const lines = indentLines(
+    assignments.map((line) => `${name}.${line};`),
+    '  ',
+  );
+  return `(() => {\n  const ${name} = ${make};\n${lines}\n  return ${name};\n})()`;
+}
+
+/** The color axis of a series by its name, typed for TypeScript. */
+export function colorAxisLine(writer: CodeWriter, id: string): string {
+  const axis = `axis(${str(id)})`;
+  return `const colors = ${writer.as(axis, writer.useType('ColorAxis'))};`;
 }

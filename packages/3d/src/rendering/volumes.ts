@@ -80,6 +80,27 @@ function volumeBytes(data: VolumeData, reduction: number, bytesPerValue: number)
   );
 }
 
+// The fit at one reduction: exact where the values may be, else in halves, or none within the budget.
+function fitAt(
+  data: VolumeData,
+  reduction: number,
+  canBeExact: boolean,
+  budget: number,
+  full: number,
+): VolumeGpuFit | undefined {
+  const isBytes = data.isBytes;
+  if (isBytes || canBeExact) {
+    const exact = volumeBytes(data, reduction, isBytes ? 1 : 4);
+    if (exact <= budget) {
+      return { reduction, isExact: true, bytes: exact, fullBytes: full, budget };
+    }
+  }
+  const halves = volumeBytes(data, reduction, 2);
+  return !isBytes && halves <= budget
+    ? { reduction, isExact: false, bytes: halves, fullBytes: full, budget }
+    : undefined;
+}
+
 /**
  * @internal Chooses how a volume goes to the graphics card: exact first, then 16-bit floats, then every second, third …
  * value, so that it still shows instead of failing.
@@ -95,18 +116,9 @@ export function chooseVolumeFit(data: VolumeData, canBeExact: boolean, maxSide: 
       reduceCount(data.height, reduction),
       reduceCount(data.depth, reduction),
     );
-    if (side > maxSide) {
-      continue;
-    }
-    if (isBytes || canBeExact) {
-      const exact = volumeBytes(data, reduction, isBytes ? 1 : 4);
-      if (exact <= budget) {
-        return { reduction, isExact: true, bytes: exact, fullBytes: full, budget };
-      }
-    }
-    const halves = volumeBytes(data, reduction, 2);
-    if (!isBytes && halves <= budget) {
-      return { reduction, isExact: false, bytes: halves, fullBytes: full, budget };
+    const fit = side > maxSide ? undefined : fitAt(data, reduction, canBeExact, budget, full);
+    if (fit) {
+      return fit;
     }
   }
   let bytesPerValue = 4;

@@ -22,6 +22,7 @@ import { MedicalColorBarModifier } from './image-display';
 import type { MedicalMeasurement } from './measurements';
 import type { MedicalVolume } from './medical-image';
 import type { MedicalMprDisplay, MedicalMprSlice } from './mpr';
+import type { MedicalMprPlane } from './slices';
 
 const mostPixels = 1024;
 
@@ -525,12 +526,7 @@ export class MedicalObliqueSlice {
       return;
     }
     // The rows run along the normal of the orthogonal plane, to lower z or along y.
-    const normal =
-      slice.plane === 'axial'
-        ? new Point3D(0, 0, -1)
-        : slice.plane === 'coronal'
-          ? new Point3D(0, 1, 0)
-          : new Point3D(1, 0, 0);
+    const normal = acrossPlane(slice.plane);
     this.setFrame(from.plus(to).times(0.5), unit(to.minus(from)), normal);
   }
 }
@@ -560,13 +556,8 @@ export class MedicalCurvedSlice {
     const display = slice.display;
     const size = extent(display.source);
     // Down runs across the plane: to lower z under an axial plane, along y and x under the others.
-    this.downward =
-      slice.plane === 'axial'
-        ? new Point3D(0, 0, -1)
-        : slice.plane === 'coronal'
-          ? new Point3D(0, 1, 0)
-          : new Point3D(1, 0, 0);
-    const depth = slice.plane === 'axial' ? size.z : slice.plane === 'coronal' ? size.y : size.x;
+    this.downward = acrossPlane(slice.plane);
+    const depth = depthAlong(slice.plane, size);
     const columns = fit(display.source, size.length);
     const rows = Math.max(2, Math.ceil(depth / columns.spacing) + 1);
     const buffer = new ReformatBuffer(display.source, columns.count, rows, columns.spacing);
@@ -652,4 +643,20 @@ export class MedicalCurvedSlice {
     this.travelled = this.view.buffer.fillCurve(path, down, this.top);
     this.view.changed();
   }
+}
+
+// Across a plane: to lower z under an axial plane, along y under a coronal and along x under a sagittal one.
+function acrossPlane(plane: MedicalMprPlane): Point3D {
+  if (plane === 'axial') {
+    return new Point3D(0, 0, -1);
+  }
+  return plane === 'coronal' ? new Point3D(0, 1, 0) : new Point3D(1, 0, 0);
+}
+
+// The extent of the box along the normal of a plane.
+function depthAlong(plane: MedicalMprPlane, size: Point3D): number {
+  if (plane === 'axial') {
+    return size.z;
+  }
+  return plane === 'coronal' ? size.y : size.x;
 }

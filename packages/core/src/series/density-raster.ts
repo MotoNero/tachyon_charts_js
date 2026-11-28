@@ -26,6 +26,7 @@ export class DensityRaster {
   private binnedVersion = -1;
   // The mapping of the last binning: scale and offset of X and Y, width and height.
   private readonly binnedFrame = new Float64Array(6);
+  private readonly nextFrame = new Float64Array(6);
 
   /** Counts the points of the snapshot per pixel, unless data and frame are those of the last time. */
   update(
@@ -48,22 +49,31 @@ export class DensityRaster {
       this.texture = device.createTexture({ size: { width, height }, format: 'r32float' });
       this.binnedVersion = -1;
     }
-    const scaleX = f(frame.x.pixelsPerUnit);
-    const scaleY = f(frame.y.pixelsPerUnit);
-    const offsetX = f(frame.x.toPixelLinear(0) - bounds.x);
-    const offsetY = f(frame.y.toPixelLinear(0) - bounds.y);
-    const last = this.binnedFrame;
-    if (
-      this.binnedVersion === snapshot.version &&
-      last[0] === scaleX &&
-      last[1] === scaleY &&
-      last[2] === offsetX &&
-      last[3] === offsetY &&
-      last[4] === width &&
-      last[5] === height
-    ) {
+    // The mapping of this frame: scale and offset of X and Y, width and height; the same as last time counts nothing.
+    const next = this.nextFrame;
+    next[0] = f(frame.x.pixelsPerUnit);
+    next[1] = f(frame.y.pixelsPerUnit);
+    next[2] = f(frame.x.toPixelLinear(0) - bounds.x);
+    next[3] = f(frame.y.toPixelLinear(0) - bounds.y);
+    next[4] = width;
+    next[5] = height;
+    if (this.binnedVersion === snapshot.version && sameValues(this.binnedFrame, next)) {
       return;
     }
+    this.countPoints(snapshot, origin, xScaling, yScaling);
+    this.texture.write(new Uint8Array(this.bins.buffer, this.bins.byteOffset, this.bins.byteLength));
+    this.binnedVersion = snapshot.version;
+    this.binnedFrame.set(next);
+  }
+
+  // The points per pixel of the mapping in nextFrame, their highest count and how many fell into the plot.
+  private countPoints(
+    snapshot: DataSnapshot,
+    origin: number,
+    xScaling: AxisScaling | undefined,
+    yScaling: AxisScaling | undefined,
+  ): void {
+    const [scaleX = 0, scaleY = 0, offsetX = 0, offsetY = 0, width = 1, height = 1] = this.nextFrame;
     const length = width * height;
     if (this.bins.length === length) {
       this.bins.fill(0);
@@ -76,14 +86,8 @@ export class DensityRaster {
     let maximum = 0;
     let inside = 0;
     for (let i = 0; i < snapshot.count; i++) {
-      let x = (xs[i] as number) - origin;
-      let y = ys[i] as number;
-      if (xScaling) {
-        x = xScaling.forward(x);
-      }
-      if (yScaling) {
-        y = yScaling.forward(y);
-      }
+      const x = forward(xScaling, (xs[i] as number) - origin);
+      const y = forward(yScaling, ys[i] as number);
       // One rounding, as the fused multiply and add of the GPU: the product of two float32 is exact in a double.
       const pixelX = f(f(x) * scaleX + offsetX);
       const pixelY = f(f(y) * scaleY + offsetY);
@@ -92,21 +96,11 @@ export class DensityRaster {
         const bin = (bins[at] as number) + 1;
         bins[at] = bin;
         inside++;
-        if (bin > maximum) {
-          maximum = bin;
-        }
+        maximum = Math.max(maximum, bin);
       }
     }
-    this.texture.write(new Uint8Array(bins.buffer, bins.byteOffset, bins.byteLength));
     this.maximum = maximum;
     this.count = inside;
-    this.binnedVersion = snapshot.version;
-    last[0] = scaleX;
-    last[1] = scaleY;
-    last[2] = offsetX;
-    last[3] = offsetY;
-    last[4] = width;
-    last[5] = height;
   }
 
   /** Writes the colormap of the axis into its texture when it changed. */
@@ -138,4 +132,17 @@ export class DensityRaster {
     this.device = undefined;
     this.binnedVersion = -1;
   }
+}
+
+function forward(scaling: AxisScaling | undefined, value: number): number {
+  return scaling ? scaling.forward(value) : value;
+}
+
+function sameValues(a: Float64Array, b: Float64Array): boolean {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
 }

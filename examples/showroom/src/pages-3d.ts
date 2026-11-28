@@ -749,7 +749,8 @@ function headLabels(): MedicalSegmentation {
         const nx = x / (data.width - 1);
         const focus = ((nx - 0.32) / 0.11) ** 2 + ((ny - 0.46) / 0.14) ** 2 + ((nz - 0.52) / 0.16) ** 2 < 1;
         const cavity = ((nx - 0.56) / 0.12) ** 2 + ((ny - 0.5) / 0.19) ** 2 + ((nz - 0.5) / 0.28) ** 2 < 1;
-        labels[(z * data.height + y) * data.width + x] = focus ? 1 : cavity ? 2 : 0;
+        const outside = cavity ? 2 : 0;
+        labels[(z * data.height + y) * data.width + x] = focus ? 1 : outside;
       }
     }
   }

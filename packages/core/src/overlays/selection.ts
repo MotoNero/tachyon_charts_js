@@ -62,7 +62,7 @@ export class SelectionOverlay extends ChartOverlay {
       canvas.drawLine(outline[i - 1] as Point, outline[i] as Point, 1.5, canvas.colors.accent);
     }
     if (outline.length > 2) {
-      canvas.drawLine(outline[outline.length - 1] as Point, outline[0] as Point, 1.5, canvas.colors.accent);
+      canvas.drawLine(outline.at(-1) as Point, outline[0] as Point, 1.5, canvas.colors.accent);
     }
     canvas.clip = undefined;
   }

@@ -2,8 +2,8 @@
 // the code of its series; the preview runs that code.
 import { parseColor, type ChartModule, type ChartTypeInfo, type ModifierInfo, type ParameterInfo } from './catalog';
 import { camel } from './build';
-import { num, rgba, str } from './code';
-import { colorCode, madeWith, seriesCode } from './series-code';
+import { indentLines, num, rgba, str } from './code';
+import { colorAxisLine, colorCode, madeWith, seriesCode } from './series-code';
 import { coreAnnotations } from './annotations';
 import { scienceTypes } from './science-types';
 import { scienceSamples } from './samples-science';
@@ -67,7 +67,7 @@ const line: ChartTypeInfo = {
       code += `.stroke(${stroke})`;
     }
     const style = textOf(values, 'style', 'straight');
-    code += style === 'step' ? '.step()' : style === 'spline' ? '.spline()' : '';
+    code += lineStyles.get(style) ?? '';
     const pattern = dashes[textOf(values, 'dash', 'Solid')] ?? [];
     if (pattern.length > 0) {
       code += `.dash(${pattern.map(num).join(', ')})`;
@@ -252,7 +252,7 @@ const heatmap: ChartTypeInfo = {
     const values = series.parameters;
     const id = `values${String(index + 1)}`;
     const size = num(numberOf(values, 'size', 10));
-    const before = [`const colors = ${writer.as(`axis(${str(id)})`, writer.useType('ColorAxis'))};`];
+    const before = [colorAxisLine(writer, id)];
     if (flagOf(values, 'logColors')) {
       before.push('colors.isLogarithmic = true;');
     }
@@ -302,7 +302,8 @@ const stackedArea: ChartTypeInfo = {
       .filter((fill) => fill !== undefined);
     if (fills.length > 0) {
       const solid = writer.use('SolidFill');
-      assignments.push(`fills = [${fills.map((fill) => `new ${solid}(${rgba(fill)})`).join(', ')}]`);
+      const parts = fills.map((fill) => `new ${solid}(${rgba(fill)})`);
+      assignments.push(`fills = [${parts.join(', ')}]`);
     }
     return seriesCode(series, `new ${writer.use('StackedAreaSeries')}(${data}, x, y)`, assignments, axes);
   },
@@ -428,7 +429,7 @@ function pieType(id: 'pie' | 'donut', name: string, hole: number): ChartTypeInfo
         `p.explodeDistance = ${num(numberOf(values, 'explodeDistance', 0.1))};`,
         `p.gap = ${num(numberOf(values, 'gap', 1.5))};`,
       ];
-      return `${writer.use('pie')}(c, ${data}.values, ${data}.names, (p) => {\n${assignments.map((item) => `  ${item}`).join('\n')}\n});`;
+      return `${writer.use('pie')}(c, ${data}.values, ${data}.names, (p) => {\n${indentLines(assignments, '  ')}\n});`;
     },
   };
 }
@@ -503,3 +504,9 @@ export const coreModule: ChartModule = {
   modifiers,
   annotations: coreAnnotations,
 };
+
+// The call of the builder that draws a line as steps or as a spline.
+const lineStyles = new Map([
+  ['step', '.step()'],
+  ['spline', '.spline()'],
+]);

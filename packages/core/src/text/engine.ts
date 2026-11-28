@@ -281,14 +281,9 @@ export class TextEngine {
     if (exact) {
       return new FontFace(exact, 0);
     }
-    if (!this.asked.has(key)) {
-      this.asked.add(key);
-      this.onMissingFont?.(family, bold, italic);
-      // A listener that has the font at hand, as in Node.js, adds it at once.
-      const arrived = this.files.get(key);
-      if (arrived) {
-        return new FontFace(arrived, 0);
-      }
+    const arrived = this.ask(key, family, bold, italic);
+    if (arrived) {
+      return arrived;
     }
     if (italic) {
       const upright = this.files.get(TextEngine.key(family, bold, false));
@@ -307,6 +302,18 @@ export class TextEngine {
       return this.faceOf({ bold, italic });
     }
     return italic ? new FontFace(this.regularData(), syntheticSlant) : this.regular;
+  }
+
+  // Tells the listener once about a cut that is missing; a listener that has the font at hand, as in Node.js, adds it
+  // at once, and then the cut is there.
+  private ask(key: string, family: string, bold: boolean, italic: boolean): FontFace | undefined {
+    if (this.asked.has(key)) {
+      return undefined;
+    }
+    this.asked.add(key);
+    this.onMissingFont?.(family, bold, italic);
+    const arrived = this.files.get(key);
+    return arrived ? new FontFace(arrived, 0) : undefined;
   }
 
   private regularData(): DataView {

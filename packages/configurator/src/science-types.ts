@@ -2,8 +2,8 @@
 // CoreTypes (error bars, stems). Each type writes the code of its series; the preview runs that code.
 import { parseColor, type ChartTypeInfo, type ParameterInfo, type SeriesAxes } from './catalog';
 import { camel } from './build';
-import { num, rgba, str, type CodeWriter } from './code';
-import { colorCode, seriesCode } from './series-code';
+import { indentLines, num, optionalPart, rgba, str, type CodeWriter } from './code';
+import { colorAxisLine, colorCode, seriesCode } from './series-code';
 import { flagOf, numberOf, textOf, type SeriesSpec, type SpecValues } from './spec';
 
 const colormaps = ['Viridis', 'Inferno', 'Magma', 'Plasma', 'Turbo', 'Grayscale'];
@@ -58,7 +58,7 @@ const names = (text: string): string[] =>
 
 // The statements that set up a color axis inside the function of a series: its scale and the color of gaps.
 function colorScale(writer: CodeWriter, values: SpecValues, id: string): string[] {
-  const lines = [`const colors = ${writer.as(`axis(${str(id)})`, writer.useType('ColorAxis'))};`];
+  const lines = [colorAxisLine(writer, id)];
   if (flagOf(values, 'logColors')) {
     lines.push('colors.isLogarithmic = true;');
   }
@@ -86,6 +86,7 @@ const candleKinds = ['Candles', 'Ohlc'];
 
 function drawingsCode(writer: CodeWriter, data: string, examples: boolean, patterns: boolean): string {
   const drawing = writer.use('Drawing');
+  const brushPoints = `Array.from({ length: 22 }, (_, k) => ({ x: ${data}.at(135 + k).time, y: ${data}.at(135 + k).high + 1.5 + Math.sin((135 + k) * 0.6) }))`;
   const colored = (kind: string, points: string, rgb: [number, number, number]): string =>
     `layer.add(Object.assign(new ${drawing}(${str(kind)}, ${points}), { color: ${rgba({ r: rgb[0], g: rgb[1], b: rgb[2], a: 255 })} }));`;
   const lines = [
@@ -110,11 +111,11 @@ function drawingsCode(writer: CodeWriter, data: string, examples: boolean, patte
       `  ${colored('elliottWave', '[2, 10, 16, 28, 34, 44].map((day, i) => at(day, i % 2 !== 0))', [76, 201, 240])}`,
       `  layer.add(new ${drawing}('fibonacciExtension', [at(50, false), at(62, true), at(70, false)]));`,
       `  ${colored('headAndShoulders', '[85, 92, 98, 106, 114, 121, 128].map((day, i) => at(day, i % 2 !== 0))', [247, 37, 133])}`,
-      `  ${colored('brush', `Array.from({ length: 22 }, (_, k) => ({ x: ${data}.at(135 + k).time, y: ${data}.at(135 + k).high + 1.5 + Math.sin((135 + k) * 0.6) }))`, [6, 214, 160])}`,
+      `  ${colored('brush', brushPoints, [6, 214, 160])}`,
       '}',
     );
   }
-  return `${writer.use('drawings')}(c, (layer) => {\n${lines.map((line) => `  ${line}`).join('\n')}\n});`;
+  return `${writer.use('drawings')}(c, (layer) => {\n${indentLines(lines, '  ')}\n});`;
 }
 
 const candles: ChartTypeInfo = {
@@ -203,7 +204,7 @@ const candles: ChartTypeInfo = {
       look.push('s.showsValues = true;');
     }
     const lines = [
-      `${writer.use('candles')}(\n  c,\n  ${data},\n  (s) => {\n${look.map((line) => `    ${line}`).join('\n')}\n  },\n  ${str(axes.y)},\n);`,
+      `${writer.use('candles')}(\n  c,\n  ${data},\n  (s) => {\n${indentLines(look, '    ')}\n  },\n  ${str(axes.y)},\n);`,
     ];
     if (flagOf(values, 'volume', true)) {
       lines.push(
@@ -303,7 +304,7 @@ const maskedHeatmap: ChartTypeInfo = {
     if (flagOf(values, 'values')) {
       assignments.push('showsValues = true');
     }
-    const colors = `const colors = ${writer.as(`axis(${str(id)})`, writer.useType('ColorAxis'))};`;
+    const colors = colorAxisLine(writer, id);
     const lines = [
       colorAxisCode(values, 'Turbo', id),
       seriesCode(series, `new ${writer.use('HeatmapSeries')}(${data}.data, x, y, colors)`, assignments, axes, [colors]),
@@ -360,7 +361,7 @@ const contour: ChartTypeInfo = {
     if (flagOf(values, 'labels', true)) {
       assignments.push('showsLabels = true');
     }
-    const colors = `const colors = ${writer.as(`axis(${str(id)})`, writer.useType('ColorAxis'))};`;
+    const colors = colorAxisLine(writer, id);
     return [
       colorAxisCode(values, 'Viridis', id),
       seriesCode(series, `new ${writer.use('ContourSeries')}(${data}, x, y, colors)`, assignments, axes, [colors]),
@@ -624,7 +625,7 @@ const parallel: ChartTypeInfo = {
     const values = series.parameters;
     const list = `[${names(textOf(values, 'names')).map(str).join(', ')}]`;
     const chosen = parseColor(textOf(values, 'color'));
-    return `${writer.use('parallelCoordinates')}(c, ${data}, ${list}${chosen ? `, ${rgba(chosen)}` : ''});`;
+    return `${writer.use('parallelCoordinates')}(c, ${data}, ${list}${optionalPart(', ', chosen ? rgba(chosen) : undefined)});`;
   },
 };
 

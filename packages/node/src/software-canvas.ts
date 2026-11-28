@@ -455,64 +455,25 @@ export class SoftwareContext2D {
 
   /** Draws a canvas, or a part of it, with the nearest pixel, as drawImage with 3, 5 or 9 arguments. */
   drawImage(source: SoftwareCanvas, ...numbers: number[]): void {
-    const sourceContext = source.getContext('2d') as SoftwareContext2D;
-    // The part of the source and the place on the canvas; the source is whole and keeps its size where left out.
-    const whole = [0, 0, source.width, source.height];
-    let given: number[];
-    if (numbers.length === 2) {
-      given = [...whole, ...numbers, source.width, source.height];
-    } else if (numbers.length === 4) {
-      given = [...whole, ...numbers];
-    } else if (numbers.length === 8) {
-      given = numbers;
-    } else {
-      throw new TypeError('drawImage takes 3, 5 or 9 arguments.');
-    }
-    const [sx, sy, sw, sh, dx, dy, dw, dh] = given as [number, number, number, number, number, number, number, number];
+    const place = placementOf(source, numbers);
+    const [, , sw = 0, sh = 0, dx = 0, dy = 0, dw = 0, dh = 0] = place;
     if (!(sw > 0 && sh > 0 && dw !== 0 && dh !== 0)) {
       return;
     }
     if (this.state.composite === 'copy') {
       this.clearAll();
     }
-    // The corners of the destination on the canvas, and the inverse of the transform for the pixel centers.
-    const [a, b, c, d, e, f] = this.state.transform;
-    const corners = [
-      this.apply(dx, dy),
-      this.apply(dx + dw, dy),
-      this.apply(dx, dy + dh),
-      this.apply(dx + dw, dy + dh),
-    ];
-    const left = Math.max(0, Math.floor(Math.min(...corners.map((p) => p[0]))));
-    const right = Math.min(this.width, Math.ceil(Math.max(...corners.map((p) => p[0]))));
-    const top = Math.max(0, Math.floor(Math.min(...corners.map((p) => p[1]))));
-    const bottom = Math.min(this.height, Math.ceil(Math.max(...corners.map((p) => p[1]))));
-    const determinant = a * d - b * c;
-    if (determinant === 0 || right <= left || bottom <= top) {
+    const inverse = inverseOf(this.state.transform);
+    const box = this.boxOf([dx, dy, dx + dw, dy, dx, dy + dh, dx + dw, dy + dh]);
+    if (!inverse || !box) {
       return;
     }
-    const pixels = sourceContext.pixels;
-    const sourceWidth = source.width;
+    const pixels = (source.getContext('2d') as SoftwareContext2D).pixels;
     const alpha = this.state.globalAlpha;
-    for (let y = top; y < bottom; y++) {
-      for (let x = left; x < right; x++) {
-        // The pixel center in the space of the drawing, then in the source.
-        const cx = x + 0.5 - e;
-        const cy = y + 0.5 - f;
-        const ux = (d * cx - c * cy) / determinant;
-        const uy = (-b * cx + a * cy) / determinant;
-        const u = (ux - dx) / dw;
-        const v = (uy - dy) / dh;
-        if (u < 0 || v < 0 || u >= 1 || v >= 1) {
-          continue;
-        }
-        const column = Math.floor(sx + u * sw);
-        const row = Math.floor(sy + v * sh);
-        if (column < 0 || row < 0 || column >= sourceWidth || row >= source.height) {
-          continue;
-        }
-        const from = (row * sourceWidth + column) * 4;
-        const share = alpha * this.clipAt(x, y);
+    for (let y = box.top; y < box.bottom; y++) {
+      for (let x = box.left; x < box.right; x++) {
+        const from = sourceOffset(inverse, x, y, place, source);
+        const share = from < 0 ? 0 : alpha * this.clipAt(x, y);
         if (share > 0) {
           this.blend(
             (y * this.width + x) * 4,
@@ -529,6 +490,16 @@ export class SoftwareContext2D {
   private apply(x: number, y: number): [number, number] {
     const [a, b, c, d, e, f] = this.state.transform;
     return [a * x + c * y + e, b * x + d * y + f];
+  }
+
+  // The pixels the given points of the drawing cover on the canvas; undefined when none.
+  private boxOf(points: readonly number[]): Box | undefined {
+    const box = emptyBounds();
+    for (let i = 0; i < points.length; i += 2) {
+      const [x, y] = this.apply(points[i] as number, points[i + 1] as number);
+      grow(box, x, y);
+    }
+    return clampBox(box, 0, this.width, this.height);
   }
 
   private clipAt(x: number, y: number): number {
@@ -552,157 +523,44 @@ export class SoftwareContext2D {
 
   // The share of each pixel the closed subpaths cover, nonzero: four rows of samples per pixel, and along each the
   // exact part of the pixel between the crossings.
-  private coverPath(
-    subpaths: readonly { points: number[]; closed: boolean }[],
-  ): { left: number; top: number; width: number; height: number; values: Float32Array } | undefined {
-    const edges: number[] = [];
-    let minX = Number.POSITIVE_INFINITY;
-    let minY = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let maxY = Number.NEGATIVE_INFINITY;
-    for (const { points } of subpaths) {
-      const count = points.length / 2;
-      if (count < 3) {
-        continue;
-      }
-      for (let i = 0; i < count; i++) {
-        const x0 = points[i * 2] as number;
-        const y0 = points[i * 2 + 1] as number;
-        const j = (i + 1) % count;
-        const x1 = points[j * 2] as number;
-        const y1 = points[j * 2 + 1] as number;
-        if (!Number.isFinite(x0 + y0 + x1 + y1)) {
-          continue;
-        }
-        if (y0 !== y1) {
-          edges.push(x0, y0, x1, y1);
-        }
-        minX = Math.min(minX, x0);
-        maxX = Math.max(maxX, x0);
-        minY = Math.min(minY, y0);
-        maxY = Math.max(maxY, y0);
-      }
-    }
-    const left = Math.max(0, Math.floor(minX));
-    const top = Math.max(0, Math.floor(minY));
-    const right = Math.min(this.width, Math.ceil(maxX));
-    const bottom = Math.min(this.height, Math.ceil(maxY));
-    if (edges.length === 0 || right <= left || bottom <= top) {
+  private coverPath(subpaths: readonly { points: number[]; closed: boolean }[]): Coverage | undefined {
+    const { edges, bounds } = edgesOf(subpaths);
+    const box = bounds && clampBox(bounds, 0, this.width, this.height);
+    if (edges.length === 0 || !box) {
       return undefined;
     }
-    const width = right - left;
-    const height = bottom - top;
-    const values = new Float32Array(width * height);
-    const crossings: { x: number; winding: number }[] = [];
-    for (let row = top; row < bottom; row++) {
+    const coverage = coverageOf(box);
+    const crossings: Crossing[] = [];
+    for (let row = box.top; row < box.bottom; row++) {
       for (let sample = 0; sample < sampleRows; sample++) {
-        const y = row + (sample + 0.5) / sampleRows;
-        crossings.length = 0;
-        for (let i = 0; i < edges.length; i += 4) {
-          const y0 = edges[i + 1] as number;
-          const y1 = edges[i + 3] as number;
-          if ((y0 <= y && y < y1) || (y1 <= y && y < y0)) {
-            const x0 = edges[i] as number;
-            const x1 = edges[i + 2] as number;
-            crossings.push({ x: x0 + ((y - y0) / (y1 - y0)) * (x1 - x0), winding: y1 > y0 ? 1 : -1 });
-          }
-        }
-        crossings.sort((p, q) => p.x - q.x);
-        let winding = 0;
-        for (let i = 0; i < crossings.length - 1; i++) {
-          winding += (crossings[i] as { x: number; winding: number }).winding;
-          if (winding !== 0) {
-            const from = Math.max(left, (crossings[i] as { x: number }).x);
-            const to = Math.min(right, (crossings[i + 1] as { x: number }).x);
-            addSpan(values, (row - top) * width, left, from, to, 1 / sampleRows);
-          }
-        }
+        crossRow(edges, row + (sample + 0.5) / sampleRows, crossings);
+        fillSpans(coverage, crossings, row, box);
       }
     }
-    return { left, top, width, height, values };
+    return coverage;
   }
 
   // The share of each pixel within half the line width of a segment, smoothed over one pixel; the segments of one
   // stroke together, so that they do not add up where they meet.
-  private coverStroke():
-    { left: number; top: number; width: number; height: number; values: Float32Array } | undefined {
+  private coverStroke(): Coverage | undefined {
     const [a, b, c, d] = this.state.transform;
     const half = (this.state.lineWidth * Math.sqrt(Math.abs(a * d - b * c))) / 2;
-    const segments: number[] = [];
-    let minX = Number.POSITIVE_INFINITY;
-    let minY = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let maxY = Number.NEGATIVE_INFINITY;
-    for (const { points, closed } of this.subpaths) {
-      const count = points.length / 2;
-      const last = closed ? count : count - 1;
-      for (let i = 0; i < last; i++) {
-        const j = (i + 1) % count;
-        const x0 = points[i * 2] as number;
-        const y0 = points[i * 2 + 1] as number;
-        const x1 = points[j * 2] as number;
-        const y1 = points[j * 2 + 1] as number;
-        if (!Number.isFinite(x0 + y0 + x1 + y1)) {
-          continue;
-        }
-        segments.push(x0, y0, x1, y1);
-        minX = Math.min(minX, x0, x1);
-        maxX = Math.max(maxX, x0, x1);
-        minY = Math.min(minY, y0, y1);
-        maxY = Math.max(maxY, y0, y1);
-      }
-    }
-    const reach = half + 1;
-    const left = Math.max(0, Math.floor(minX - reach));
-    const top = Math.max(0, Math.floor(minY - reach));
-    const right = Math.min(this.width, Math.ceil(maxX + reach));
-    const bottom = Math.min(this.height, Math.ceil(maxY + reach));
-    if (segments.length === 0 || right <= left || bottom <= top) {
+    const { segments, bounds } = segmentsOf(this.subpaths);
+    const box = bounds && clampBox(bounds, half + 1, this.width, this.height);
+    if (segments.length === 0 || !box) {
       return undefined;
     }
-    const width = right - left;
-    const height = bottom - top;
-    const values = new Float32Array(width * height);
+    const coverage = coverageOf(box);
     for (let i = 0; i < segments.length; i += 4) {
-      const x0 = segments[i] as number;
-      const y0 = segments[i + 1] as number;
-      const x1 = segments[i + 2] as number;
-      const y1 = segments[i + 3] as number;
-      const sx = Math.max(left, Math.floor(Math.min(x0, x1) - reach));
-      const ex = Math.min(right, Math.ceil(Math.max(x0, x1) + reach));
-      const sy = Math.max(top, Math.floor(Math.min(y0, y1) - reach));
-      const ey = Math.min(bottom, Math.ceil(Math.max(y0, y1) + reach));
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const length = dx * dx + dy * dy;
-      for (let y = sy; y < ey; y++) {
-        const py = y + 0.5;
-        for (let x = sx; x < ex; x++) {
-          const px = x + 0.5;
-          const t = length > 0 ? Math.min(1, Math.max(0, ((px - x0) * dx + (py - y0) * dy) / length)) : 0;
-          const qx = px - (x0 + t * dx);
-          const qy = py - (y0 + t * dy);
-          const share = Math.min(1, Math.max(0, half + 0.5 - Math.sqrt(qx * qx + qy * qy)));
-          const at = (y - top) * width + (x - left);
-          if (share > (values[at] as number)) {
-            values[at] = share;
-          }
-        }
-      }
+      coverSegment(coverage, segments, i, half);
     }
-    return { left, top, width, height, values };
+    return coverage;
   }
 
-  private paint(
-    coverage: { left: number; top: number; width: number; height: number; values: Float32Array },
-    style: Paint,
-  ): void {
-    const gradient = style instanceof SoftwareGradient ? style : undefined;
-    const solid = gradient ? black : (style as Rgba);
-    // A gradient is given before the transform; its colors follow the pixel centers mapped back.
-    const [a, b, c, d, e, f] = this.state.transform;
-    const determinant = a * d - b * c;
+  private paint(coverage: Coverage, style: Paint): void {
+    const inverse = inverseOf(this.state.transform);
     const alpha = this.state.globalAlpha;
+    const copies = this.state.composite === 'copy';
     for (let row = 0; row < coverage.height; row++) {
       const y = coverage.top + row;
       for (let column = 0; column < coverage.width; column++) {
@@ -711,15 +569,9 @@ export class SoftwareContext2D {
           continue;
         }
         const x = coverage.left + column;
-        let color = solid;
-        if (gradient && determinant !== 0) {
-          const cx = x + 0.5 - e;
-          const cy = y + 0.5 - f;
-          color = gradient.colorAt((d * cx - c * cy) / determinant, (-b * cx + a * cy) / determinant);
-        }
-        const weight = share * alpha * this.clipAt(x, y);
-        const sourceAlpha = color.a * weight;
-        if (sourceAlpha > 0 || this.state.composite === 'copy') {
+        const color = paintAt(style, inverse, x, y);
+        const sourceAlpha = color.a * share * alpha * this.clipAt(x, y);
+        if (sourceAlpha > 0 || copies) {
           this.blend(
             (y * this.width + x) * 4,
             (color.r / 255) * sourceAlpha,
@@ -776,6 +628,222 @@ function initialState(): State {
     imageSmoothingEnabled: true,
     clip: undefined,
   };
+}
+
+// The pixels a shape covers, and their shares.
+interface Coverage {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly values: Float32Array;
+}
+
+// Whole pixels from left and top to right and bottom, exclusive.
+interface Box {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+interface Crossing {
+  x: number;
+  winding: number;
+}
+
+// Bounds that grow with each point: minimum X and Y, maximum X and Y.
+function emptyBounds(): number[] {
+  return [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+}
+
+function grow(bounds: number[], x: number, y: number): void {
+  bounds[0] = Math.min(bounds[0] as number, x);
+  bounds[1] = Math.min(bounds[1] as number, y);
+  bounds[2] = Math.max(bounds[2] as number, x);
+  bounds[3] = Math.max(bounds[3] as number, y);
+}
+
+// The pixels within the bounds widened by reach, inside the canvas; undefined when none.
+function clampBox(bounds: readonly number[], reach: number, width: number, height: number): Box | undefined {
+  const [minX = 0, minY = 0, maxX = 0, maxY = 0] = bounds;
+  const left = Math.max(0, Math.floor(minX - reach));
+  const top = Math.max(0, Math.floor(minY - reach));
+  const right = Math.min(width, Math.ceil(maxX + reach));
+  const bottom = Math.min(height, Math.ceil(maxY + reach));
+  return right > left && bottom > top ? { left, top, right, bottom } : undefined;
+}
+
+function coverageOf(box: Box): Coverage {
+  const width = box.right - box.left;
+  const height = box.bottom - box.top;
+  return { left: box.left, top: box.top, width, height, values: new Float32Array(width * height) };
+}
+
+// The part of the source and the place in the drawing of drawImage: the source is whole and keeps its size where the
+// arguments leave them out.
+function placementOf(source: SoftwareCanvas, numbers: readonly number[]): readonly number[] {
+  const whole = [0, 0, source.width, source.height];
+  if (numbers.length === 2) {
+    return [...whole, ...numbers, source.width, source.height];
+  }
+  if (numbers.length === 4) {
+    return [...whole, ...numbers];
+  }
+  if (numbers.length === 8) {
+    return numbers;
+  }
+  throw new TypeError('drawImage takes 3, 5 or 9 arguments.');
+}
+
+// The inverse of a transform, undefined where it has none.
+function inverseOf(transform: Matrix): Matrix | undefined {
+  const [a, b, c, d, e, f] = transform;
+  const determinant = a * d - b * c;
+  if (determinant === 0) {
+    return undefined;
+  }
+  return [
+    d / determinant,
+    -b / determinant,
+    -c / determinant,
+    a / determinant,
+    (c * f - d * e) / determinant,
+    (b * e - a * f) / determinant,
+  ];
+}
+
+// The offset of the source pixel under the center of a canvas pixel, or -1 outside the drawn part.
+function sourceOffset(inverse: Matrix, x: number, y: number, place: readonly number[], source: SoftwareCanvas): number {
+  const [sx = 0, sy = 0, sw = 0, sh = 0, dx = 0, dy = 0, dw = 1, dh = 1] = place;
+  const [a, b, c, d, e, f] = inverse;
+  const u = (a * (x + 0.5) + c * (y + 0.5) + e - dx) / dw;
+  const v = (b * (x + 0.5) + d * (y + 0.5) + f - dy) / dh;
+  if (u < 0 || v < 0 || u >= 1 || v >= 1) {
+    return -1;
+  }
+  const column = Math.floor(sx + u * sw);
+  const row = Math.floor(sy + v * sh);
+  if (column < 0 || row < 0 || column >= source.width || row >= source.height) {
+    return -1;
+  }
+  return (row * source.width + column) * 4;
+}
+
+// The edges of the closed subpaths that are not level, and the bounds of their corners.
+function edgesOf(subpaths: readonly { points: number[] }[]): { edges: number[]; bounds: number[] | undefined } {
+  const edges: number[] = [];
+  const bounds = emptyBounds();
+  for (const { points } of subpaths) {
+    const count = points.length / 2;
+    for (let i = 0; count >= 3 && i < count; i++) {
+      const j = (i + 1) % count;
+      const x0 = points[i * 2] as number;
+      const y0 = points[i * 2 + 1] as number;
+      const x1 = points[j * 2] as number;
+      const y1 = points[j * 2 + 1] as number;
+      if (Number.isFinite(x0 + y0 + x1 + y1)) {
+        if (y0 !== y1) {
+          edges.push(x0, y0, x1, y1);
+        }
+        grow(bounds, x0, y0);
+      }
+    }
+  }
+  return { edges, bounds: edges.length > 0 ? bounds : undefined };
+}
+
+// The segments of the subpaths, the closing one of closed ones too, and the bounds of their ends.
+function segmentsOf(subpaths: readonly { points: number[]; closed: boolean }[]): {
+  segments: number[];
+  bounds: number[] | undefined;
+} {
+  const segments: number[] = [];
+  const bounds = emptyBounds();
+  for (const { points, closed } of subpaths) {
+    const count = points.length / 2;
+    const last = closed ? count : count - 1;
+    for (let i = 0; i < last; i++) {
+      const j = (i + 1) % count;
+      const x0 = points[i * 2] as number;
+      const y0 = points[i * 2 + 1] as number;
+      const x1 = points[j * 2] as number;
+      const y1 = points[j * 2 + 1] as number;
+      if (Number.isFinite(x0 + y0 + x1 + y1)) {
+        segments.push(x0, y0, x1, y1);
+        grow(bounds, x0, y0);
+        grow(bounds, x1, y1);
+      }
+    }
+  }
+  return { segments, bounds: segments.length > 0 ? bounds : undefined };
+}
+
+// Where the edges cross a row of samples, with their direction, from left to right.
+function crossRow(edges: readonly number[], y: number, crossings: Crossing[]): void {
+  crossings.length = 0;
+  for (let i = 0; i < edges.length; i += 4) {
+    const y0 = edges[i + 1] as number;
+    const y1 = edges[i + 3] as number;
+    if ((y0 <= y && y < y1) || (y1 <= y && y < y0)) {
+      const x0 = edges[i] as number;
+      const x1 = edges[i + 2] as number;
+      crossings.push({ x: x0 + ((y - y0) / (y1 - y0)) * (x1 - x0), winding: y1 > y0 ? 1 : -1 });
+    }
+  }
+  crossings.sort((p, q) => p.x - q.x);
+}
+
+// Adds the spans between crossings with a winding other than zero, as one row of samples of the pixel row.
+function fillSpans(coverage: Coverage, crossings: readonly Crossing[], row: number, box: Box): void {
+  let winding = 0;
+  for (let i = 0; i < crossings.length - 1; i++) {
+    winding += (crossings[i] as Crossing).winding;
+    if (winding !== 0) {
+      const from = Math.max(box.left, (crossings[i] as Crossing).x);
+      const to = Math.min(box.right, (crossings[i + 1] as Crossing).x);
+      addSpan(coverage.values, (row - box.top) * coverage.width, box.left, from, to, 1 / sampleRows);
+    }
+  }
+}
+
+// The pixels within half the width of one segment, by their distance from it, the larger share where segments meet.
+function coverSegment(coverage: Coverage, segments: readonly number[], i: number, half: number): void {
+  const x0 = segments[i] as number;
+  const y0 = segments[i + 1] as number;
+  const x1 = segments[i + 2] as number;
+  const y1 = segments[i + 3] as number;
+  const reach = half + 1;
+  const sx = Math.max(coverage.left, Math.floor(Math.min(x0, x1) - reach));
+  const ex = Math.min(coverage.left + coverage.width, Math.ceil(Math.max(x0, x1) + reach));
+  const sy = Math.max(coverage.top, Math.floor(Math.min(y0, y1) - reach));
+  const ey = Math.min(coverage.top + coverage.height, Math.ceil(Math.max(y0, y1) + reach));
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const length = dx * dx + dy * dy;
+  const values = coverage.values;
+  for (let y = sy; y < ey; y++) {
+    const py = y + 0.5;
+    for (let x = sx; x < ex; x++) {
+      const px = x + 0.5;
+      const t = length > 0 ? Math.min(1, Math.max(0, ((px - x0) * dx + (py - y0) * dy) / length)) : 0;
+      const share = Math.min(1, Math.max(0, half + 0.5 - Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy))));
+      const at = (y - coverage.top) * coverage.width + (x - coverage.left);
+      values[at] = Math.max(values[at] as number, share);
+    }
+  }
+}
+
+// The color of a paint at the center of a pixel: the solid color, or the gradient at the place mapped back.
+function paintAt(style: Paint, inverse: Matrix | undefined, x: number, y: number): Rgba {
+  if (!(style instanceof SoftwareGradient)) {
+    return style;
+  }
+  if (!inverse) {
+    return black;
+  }
+  const [a, b, c, d, e, f] = inverse;
+  return style.colorAt(a * (x + 0.5) + c * (y + 0.5) + e, b * (x + 0.5) + d * (y + 0.5) + f);
 }
 
 // Adds the part of each pixel of a row between two crossings, weighted by the share of one sample row.

@@ -258,7 +258,7 @@ function readTable(bytes: Uint8Array, name: string): { fields: string[]; records
   const fields: { name: string; offset: number; length: number }[] = [];
   let offset = 1;
   for (let at = 32; at + 32 <= size && bytes[at] !== 0x0d; at += 32) {
-    const field = ascii.decode(bytes.subarray(at, at + 11)).replace(/[\0 ]+$/u, '');
+    const field = trimEndOf(ascii.decode(bytes.subarray(at, at + 11)), '\0 ');
     const length = bytes[at + 16] as number;
     fields.push({ name: field, offset, length });
     offset += length;
@@ -271,13 +271,32 @@ function readTable(bytes: Uint8Array, name: string): { fields: string[]; records
       values.set(
         field.name,
         field.offset + field.length <= row.length
-          ? utf8
-              .decode(row.subarray(field.offset, field.offset + field.length))
-              .replace(/^[ \u00a0]+|[ \u00a0]+$/gu, '')
+          ? trimEndOf(trimStartOf(utf8.decode(row.subarray(field.offset, field.offset + field.length)), blanks), blanks)
           : '',
       );
     }
     rows.push(values);
   }
   return { fields: fields.map((field) => field.name), records: rows };
+}
+
+// The text without the given characters at its end, as a pattern anchored at the end would cut them, in one pass.
+function trimEndOf(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text.charAt(end - 1))) {
+    end--;
+  }
+  return text.slice(0, end);
+}
+
+// The spaces that pad the fields of a table of attributes.
+const blanks = '  ';
+
+// The text without the given characters at its start.
+function trimStartOf(text: string, characters: string): string {
+  let start = 0;
+  while (start < text.length && characters.includes(text.charAt(start))) {
+    start++;
+  }
+  return text.slice(start);
 }

@@ -196,7 +196,7 @@ export class CanvasFrame implements CommandList {
     context.lineCap = 'round';
     context.lineJoin = 'round';
     // Widths below one pixel get less coverage, as in the line shader; up to one pixel the line is one pixel wide.
-    const lineWidth = width <= 1 ? 1 : width;
+    const lineWidth = Math.max(width, 1);
     if ((style.glowRadius ?? 0) > 0) {
       this.drawGlow(context, positions, style, lineWidth);
     }
@@ -217,7 +217,7 @@ export class CanvasFrame implements CommandList {
     if (markerCount >= splatCount && canSplat(style)) {
       const { width, height } = (this.target as CanvasTarget).size;
       const image = new ImageData(width, height);
-      splatMarkers(buffer.floats, buffer.words, firstMarker, markerCount, style, image.data, width, height);
+      splatMarkers(buffer.floats, buffer.words, firstMarker, markerCount, style, image);
       this.drawPixels(context, image, 0, 0);
       this.device.drawCallCount++;
       return;

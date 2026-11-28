@@ -129,6 +129,6 @@ export class TransferFunction3D {
         return;
       }
     }
-    write(points[points.length - 1] as TransferPoint3D);
+    write(points.at(-1) as TransferPoint3D);
   }
 }

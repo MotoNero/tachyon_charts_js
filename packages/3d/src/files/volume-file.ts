@@ -188,24 +188,33 @@ async function readValues(
     }
     return new VolumeData(values, size[0], size[1], size[2]);
   }
-  const words = type === 'uint16' && !scale ? new Uint16Array(count) : undefined;
-  const floats = words ? undefined : new Float32Array(count);
+  // Unsigned words without a scale stay words, everything else is scaled into floats.
+  const values = type === 'uint16' && !scale ? new Uint16Array(count) : new Float32Array(count);
+  const format = { type, bytes, little, scale };
   for (let done = 0; done < count;) {
     const take = Math.min(count - done, chunkValues);
     if (!(await reader.fill(buffer.subarray(0, take * bytes)))) {
       throw cut(done);
     }
-    for (let i = 0; i < take; i++) {
-      const value = decode(view, i * bytes, type, little);
-      if (words) {
-        words[done + i] = value;
-      } else {
-        (floats as Float32Array)[done + i] = scale ? value * scale[0] + scale[1] : value;
-      }
-    }
+    decodeChunk(view, take, format, values, done);
     done += take;
   }
-  return new VolumeData(words ?? (floats as Float32Array), size[0], size[1], size[2]);
+  return new VolumeData(values, size[0], size[1], size[2]);
+}
+
+// The values of a chunk into their place, scaled where the header asks for it.
+function decodeChunk(
+  view: DataView,
+  take: number,
+  format: { type: string; bytes: number; little: boolean; scale: [number, number] | undefined },
+  values: Uint16Array | Float32Array,
+  done: number,
+): void {
+  const scale = format.scale;
+  for (let i = 0; i < take; i++) {
+    const value = decode(view, i * format.bytes, format.type, format.little);
+    values[done + i] = scale ? value * scale[0] + scale[1] : value;
+  }
 }
 
 function spacingOf(value: number): number {
@@ -228,7 +237,7 @@ async function readNiftiBody(reader: ByteReader, length: number | undefined): Pr
         : 'This is no NIfTI file: the header does not start with 348.',
     );
   }
-  const magic = String.fromCharCode(...header.subarray(344, 347));
+  const magic = String.fromCodePoint(...header.subarray(344, 347));
   if (magic === 'ni1') {
     throw new PointFileError('A NIfTI pair of .hdr and .img is not supported. Join it into one .nii file.');
   }
@@ -307,7 +316,7 @@ export const VolumeFile: VolumeFileReaders = {
   },
 
   async readRaw(file: Blob, layout: RawVolumeLayout): Promise<VolumeFileData> {
-    const bytes = layout.type === 'uint8' ? 1 : layout.type === 'float32' ? 4 : 2;
+    const bytes = rawSizes[layout.type];
     const count = checkSize(layout.width, layout.height, layout.depth);
     const offset = layout.offset ?? 0;
     if (offset + count * bytes > file.size) {
@@ -335,3 +344,6 @@ export const VolumeFile: VolumeFileReaders = {
     }
   },
 };
+
+// The bytes of a value of a raw volume.
+const rawSizes = { uint8: 1, int16: 2, uint16: 2, float32: 4 } as const;

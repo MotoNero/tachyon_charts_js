@@ -2,7 +2,7 @@
 // frame, each frame a plane of one segment, stacked along the normal into one map of labels. Only the tags of the
 // segments and their geometry are kept; everything else, such as data about the patient, is skipped.
 import { Point3D, VolumeData } from '@tachyon-charts/3d';
-import type { Rgba8 } from '@tachyon-charts/core';
+import { roundHalfEven, type Rgba8 } from '@tachyon-charts/core';
 import { DicomReadError, type DicomTransferSyntax } from './dicom';
 import { PatientOrientation } from './medical-image';
 import { MedicalSegment, MedicalSegmentation, type MedicalSegmentation3DMode } from './segmentation';
@@ -189,12 +189,12 @@ class Dataset {
   }
 
   text(of: number): string {
-    return ascii.decode(this.bytes(of)).replace(/[\0 ]+$/u, '');
+    return trimEndOf(ascii.decode(this.bytes(of)), '\0 ');
   }
 
   optionalText(of: number): string | undefined {
     const value = this.values.get(of);
-    return value ? ascii.decode(value).replace(/[\0 ]+$/u, '') : undefined;
+    return value ? trimEndOf(ascii.decode(value), '\0 ') : undefined;
   }
 
   items(of: number): readonly Dataset[] {
@@ -217,7 +217,7 @@ function decimals(text: string, count: number, name: string): number[] {
   }
   return parts.slice(0, count).map((part) => {
     const trimmed = part.trim();
-    const value = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/u.test(trimmed) ? Number(trimmed) : Number.NaN;
+    const value = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(trimmed) ? Number(trimmed) : Number.NaN;
     if (!Number.isFinite(value)) {
       throw new DicomReadError(`The ${name} is invalid.`);
     }
@@ -251,9 +251,8 @@ function labToRgb(l: number, a: number, b: number): Rgba8 {
   const z = 1.08883 * pivot(fz);
   const gamma = (value: number): number => (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055);
   const channel = (value: number): number => {
-    const scaled = Math.min(Math.max(gamma(value), 0), 1) * 255;
-    const floor = Math.floor(scaled);
-    return scaled - floor === 0.5 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
+    // Math.Round of .NET rounds halves to even.
+    return roundHalfEven(Math.min(Math.max(gamma(value), 0), 1) * 255);
   };
   return {
     r: channel(3.2406 * x - 1.5372 * y - 0.4986 * z),
@@ -281,7 +280,7 @@ function readSyntax(reader: Reader): DicomTransferSyntax {
     }
     const value = reader.take(header.length);
     if (header.tag === tag.transferSyntax) {
-      uid = ascii.decode(value).replace(/[\0 ]+$/u, '');
+      uid = trimEndOf(ascii.decode(value), '\0 ');
     }
   }
   switch (uid) {
@@ -296,14 +295,10 @@ function readSyntax(reader: Reader): DicomTransferSyntax {
   }
 }
 
-function readSegmentation(bytes: Uint8Array, threeDMode: MedicalSegmentation3DMode): MedicalSegmentation {
-  if (bytes.length < 132 || ascii.decode(bytes.subarray(128, 132)) !== 'DICM') {
-    throw new DicomReadError('The DICOM Part 10 marker is missing.');
-  }
-  const reader = new Reader(bytes);
-  reader.at = 132;
-  const syntax = readSyntax(reader);
-  const root = Dataset.parse(reader, syntax, bytes.length, 0);
+type Syntax = ReturnType<typeof readSyntax>;
+
+// A segmentation of the kind this reader takes: binary, one bit per pixel.
+function checkBinarySegmentation(root: Dataset, syntax: Syntax): void {
   if (root.optionalText(tag.modality) !== 'SEG') {
     throw new DicomReadError('The DICOM object is not a segmentation.');
   }
@@ -315,6 +310,86 @@ function readSegmentation(bytes: Uint8Array, threeDMode: MedicalSegmentation3DMo
   if (root.number(tag.bitsAllocated, syntax) !== 1) {
     throw new DicomReadError('A binary DICOM-SEG object must allocate one bit per pixel.');
   }
+}
+
+// The segments by their numbers, with their names and recommended colors.
+function segmentDefinitions(root: Dataset, syntax: Syntax): Map<number, MedicalSegment> {
+  const definitions = new Map<number, MedicalSegment>();
+  for (const item of root.items(tag.segmentSequence)) {
+    const number = item.number(tag.segmentNumber, syntax);
+    if (number === 0 || definitions.has(number)) {
+      throw new DicomReadError('Segment numbers must be unique and positive.');
+    }
+    definitions.set(
+      number,
+      new MedicalSegment(number, item.optionalText(tag.segmentLabel) ?? '', segmentColor(item, syntax, number)),
+    );
+  }
+  if (definitions.size === 0) {
+    throw new DicomReadError('The segment sequence is empty.');
+  }
+  return definitions;
+}
+
+// The recommended color, given in CIELab, else a color of the palette by the number of the segment.
+function segmentColor(item: Dataset, syntax: Syntax, number: number): Rgba8 {
+  const color = item.optionalBytes(tag.recommendedColor);
+  if (color?.length !== 6) {
+    return fallbackColors[(number - 1) % fallbackColors.length] as Rgba8;
+  }
+  const view = new DataView(color.buffer, color.byteOffset, 6);
+  const little = syntax !== 'explicitVrBigEndian';
+  return labToRgb(
+    (view.getUint16(0, little) * 100) / 65535,
+    ((view.getUint16(2, little) - 32768) * 255) / 65535,
+    ((view.getUint16(4, little) - 32768) * 255) / 65535,
+  );
+}
+
+// The distance of the slices: from the planes when there are several, which must be evenly spaced, else from the
+// header, one millimetre when it says nothing.
+function sliceSpacingOf(planes: readonly { along: number }[], measures: Dataset): number {
+  if (planes.length < 2) {
+    const text = measures.optionalText(tag.spacingBetweenSlices) ?? measures.optionalText(tag.sliceThickness);
+    const spacing = text === undefined ? 1 : (decimals(text, 1, 'slice spacing')[0] as number);
+    if (!(spacing > 0)) {
+      throw new DicomReadError('The slice spacing must be positive.');
+    }
+    return spacing;
+  }
+  const spacing = (planes[1] as { along: number }).along - (planes[0] as { along: number }).along;
+  for (let i = 2; i < planes.length; i++) {
+    if (!near((planes[i] as { along: number }).along - (planes[i - 1] as { along: number }).along, spacing)) {
+      throw new DicomReadError('The DICOM-SEG slices are not regularly spaced.');
+    }
+  }
+  return spacing;
+}
+
+// The set bits of a frame as its segment in the map of labels; two segments on one pixel cannot be told apart.
+function setFrameLabels(labels: Uint16Array, bits: Uint8Array, first: number, size: number, segment: number): void {
+  for (let pixel = 0; pixel < size; pixel++) {
+    if (((bits[pixel >> 3] as number) & (1 << (pixel & 7))) === 0) {
+      continue;
+    }
+    const at = first + pixel;
+    const label = labels[at] as number;
+    if (label !== 0 && label !== segment) {
+      throw new DicomReadError('Overlapping DICOM-SEG segments cannot be represented by one integer label map.');
+    }
+    labels[at] = segment;
+  }
+}
+
+function readSegmentation(bytes: Uint8Array, threeDMode: MedicalSegmentation3DMode): MedicalSegmentation {
+  if (bytes.length < 132 || ascii.decode(bytes.subarray(128, 132)) !== 'DICM') {
+    throw new DicomReadError('The DICOM Part 10 marker is missing.');
+  }
+  const reader = new Reader(bytes);
+  reader.at = 132;
+  const syntax = readSyntax(reader);
+  const root = Dataset.parse(reader, syntax, bytes.length, 0);
+  checkBinarySegmentation(root, syntax);
   const rows = root.number(tag.rows, syntax);
   const columns = root.number(tag.columns, syntax);
   const countText = root.text(tag.numberOfFrames);
@@ -351,30 +426,7 @@ function readSegmentation(bytes: Uint8Array, threeDMode: MedicalSegmentation3DMo
   const orientation = new PatientOrientation(raw.across.normalized(), raw.down.normalized());
   const normal = orientation.normal;
 
-  const definitions = new Map<number, MedicalSegment>();
-  for (const item of root.items(tag.segmentSequence)) {
-    const number = item.number(tag.segmentNumber, syntax);
-    if (number === 0 || definitions.has(number)) {
-      throw new DicomReadError('Segment numbers must be unique and positive.');
-    }
-    const color = item.optionalBytes(tag.recommendedColor);
-    let rgb: Rgba8;
-    if (color?.length === 6) {
-      const view = new DataView(color.buffer, color.byteOffset, 6);
-      const little = syntax !== 'explicitVrBigEndian';
-      rgb = labToRgb(
-        (view.getUint16(0, little) * 100) / 65535,
-        ((view.getUint16(2, little) - 32768) * 255) / 65535,
-        ((view.getUint16(4, little) - 32768) * 255) / 65535,
-      );
-    } else {
-      rgb = fallbackColors[(number - 1) % fallbackColors.length] as Rgba8;
-    }
-    definitions.set(number, new MedicalSegment(number, item.optionalText(tag.segmentLabel) ?? '', rgb));
-  }
-  if (definitions.size === 0) {
-    throw new DicomReadError('The segment sequence is empty.');
-  }
+  const definitions = segmentDefinitions(root, syntax);
 
   const planes: { along: number; position: Point3D }[] = [];
   const info = frames.map((frame) => {
@@ -391,21 +443,7 @@ function readSegmentation(bytes: Uint8Array, threeDMode: MedicalSegmentation3DMo
     return { segment, along };
   });
   planes.sort((a, b) => a.along - b.along);
-  let sliceSpacing: number;
-  if (planes.length < 2) {
-    const text = measures.optionalText(tag.spacingBetweenSlices) ?? measures.optionalText(tag.sliceThickness);
-    sliceSpacing = text === undefined ? 1 : (decimals(text, 1, 'slice spacing')[0] as number);
-    if (!(sliceSpacing > 0)) {
-      throw new DicomReadError('The slice spacing must be positive.');
-    }
-  } else {
-    sliceSpacing = (planes[1] as { along: number }).along - (planes[0] as { along: number }).along;
-    for (let i = 2; i < planes.length; i++) {
-      if (!near((planes[i] as { along: number }).along - (planes[i - 1] as { along: number }).along, sliceSpacing)) {
-        throw new DicomReadError('The DICOM-SEG slices are not regularly spaced.');
-      }
-    }
-  }
+  const sliceSpacing = sliceSpacingOf(planes, measures);
   const size = rows * columns;
   const labels = new Uint16Array(size * planes.length);
   const pixels = root.bytes(tag.pixelData);
@@ -416,18 +454,7 @@ function readSegmentation(bytes: Uint8Array, threeDMode: MedicalSegmentation3DMo
   info.forEach((frame, index) => {
     const z = planes.findIndex((plane) => near(plane.along, frame.along));
     const bits = pixels.subarray(index * bytesPerFrame, (index + 1) * bytesPerFrame);
-    const first = z * size;
-    for (let pixel = 0; pixel < size; pixel++) {
-      if (((bits[pixel >> 3] as number) & (1 << (pixel & 7))) === 0) {
-        continue;
-      }
-      const at = first + pixel;
-      const label = labels[at] as number;
-      if (label !== 0 && label !== frame.segment) {
-        throw new DicomReadError('Overlapping DICOM-SEG segments cannot be represented by one integer label map.');
-      }
-      labels[at] = frame.segment;
-    }
+    setFrameLabels(labels, bits, z * size, size, frame.segment);
   });
   return new MedicalSegmentation(
     new VolumeData(labels, columns, rows, planes.length),
@@ -466,3 +493,12 @@ export const DicomSegReader = {
     return DicomSegReader.read(new Uint8Array(await file.arrayBuffer()), threeDMode);
   },
 };
+
+// The text without the given characters at its end, as a pattern anchored at the end would cut them, in one pass.
+function trimEndOf(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text.charAt(end - 1))) {
+    end--;
+  }
+  return text.slice(0, end);
+}

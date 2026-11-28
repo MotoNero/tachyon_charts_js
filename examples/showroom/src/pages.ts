@@ -500,7 +500,10 @@ function candlesWithoutWeekendsPage(): Page {
   const day = 86_400_000;
   const data = new CandleData(60);
   let price = 100;
-  for (let i = 0; data.count < 60; i++) {
+  // Days one after another until 60 working days have candles.
+  let i = -1;
+  while (data.count < 60) {
+    i++;
     const open = price;
     let high = open;
     let low = open;
@@ -1497,7 +1500,7 @@ export const pages: readonly PageEntry[] = [
     hint: plain,
     configure: (c) => {
       // 5000 waiting times, binned after Freedman and Diaconis.
-      const values = Float64Array.from({ length: 5000 }, (_, i) => -Math.log(1 - ((i * 0.618_034) % 1)) * 2);
+      const values = Float64Array.from({ length: 5000 }, (_, i) => -Math.log(1 - ((i * 0.618034) % 1)) * 2);
       return numeric(c, 0, 12, 0, 1200).addSeries((x, y) =>
         BarSeries.fromHistogram(computeHistogram(values, 'freedmanDiaconis'), x, y),
       );

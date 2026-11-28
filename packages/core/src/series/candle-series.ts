@@ -7,7 +7,7 @@ import type { FoundPoint } from '../hit-testing/types';
 import { ChartModifier, type ModifierResult } from '../input/modifier-pipeline';
 import type { PointerInputEvent } from '../input/primitives';
 import { chartText } from '../locale/culture';
-import { formatGeneral } from '../locale/format';
+import { formatGeneral, groupDigits } from '../locale/format';
 import { roundHalfEven } from '../numerics/nice';
 import { DoubleRange } from '../numerics/range';
 import type { LinearAxisTransform } from '../numerics/transform';
@@ -606,9 +606,10 @@ export class VolumeSeries extends ChartSeries {
     if (this.data.count === 0) {
       return undefined;
     }
-    return axis === 'x'
-      ? candleTimeRange(this.data, originOf(this.xAxis))
-      : new DoubleRange(0, this.data.mostVolume > 0 ? this.data.mostVolume : 1);
+    if (axis === 'x') {
+      return candleTimeRange(this.data, originOf(this.xAxis));
+    }
+    return new DoubleRange(0, this.data.mostVolume > 0 ? this.data.mostVolume : 1);
   }
 
   /** {@inheritDoc ChartSeries.findPoint} */
@@ -685,7 +686,7 @@ export class CandleReadoutOverlay extends ChartOverlay {
     const text =
       this.series.xAxis.formatCursorValue(candle.time - originOf(this.series.xAxis)) +
       `   O ${general(candle.open)}   H ${general(candle.high)}   L ${general(candle.low)}   C ${general(candle.close)}` +
-      (candle.volume > 0 ? `   V ${groupThousands(candle.volume, culture.decimalSeparator === ',' ? '.' : ',')}` : '');
+      (candle.volume > 0 ? '   V ' + groupThousands(candle.volume, groupSeparatorOf(culture.decimalSeparator)) : '');
     const color = candle.close >= candle.open ? this.series.rising.line : this.series.falling.line;
     canvas.drawText(
       text,
@@ -700,7 +701,7 @@ export class CandleReadoutOverlay extends ChartOverlay {
 /** @internal A whole number with groups of thousands, as N0 of .NET. */
 export function groupThousands(value: number, separator: string): string {
   const digits = String(Math.abs(roundHalfEven(value)));
-  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, separator);
+  const grouped = groupDigits(digits, separator);
   return value < 0 ? `-${grouped}` : grouped;
 }
 
@@ -751,4 +752,9 @@ export function candles(
 /** Describes the volume of the data on its axis. */
 export function volume(builder: ChartBuilder, data: CandleData, yAxis?: string): ChartBuilder {
   return builder.addSeries((x, y) => new VolumeSeries(data, x, y), undefined, yAxis);
+}
+
+// The separator of thousands that goes with a decimal separator: a point beside a comma, else a comma.
+function groupSeparatorOf(decimal: string): string {
+  return decimal === ',' ? '.' : ',';
 }

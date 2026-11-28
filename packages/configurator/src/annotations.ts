@@ -2,7 +2,7 @@
 // between two points, with label, color and the look of label and line; they go on the first X and value axis.
 import type { AnnotationInfo, ParameterInfo } from './catalog';
 import { camel } from './build';
-import { num, str, type CodeWriter } from './code';
+import { num, optionalPart, str, type CodeWriter } from './code';
 import { colorCode } from './series-code';
 import { flagOf, numberOf, textOf, type SpecValues } from './spec';
 
@@ -149,7 +149,7 @@ function appearance(writer: CodeWriter, values: SpecValues): string | undefined 
   if (symbol.length > 0) {
     const size = numberOf(values, 'labelSymbolSize', 0);
     parts.push(
-      `labelSymbol: ${writer.use('MaterialSymbols', '@tachyon-charts/icons')}.symbol(${str(symbol)}${size > 0 ? `, ${num(size)}` : ''})`,
+      `labelSymbol: ${writer.use('MaterialSymbols', '@tachyon-charts/icons')}.symbol(${str(symbol)}${optionalPart(', ', size > 0 ? num(size) : undefined)})`,
     );
   }
   choice('dash', 'Solid', 'dash');

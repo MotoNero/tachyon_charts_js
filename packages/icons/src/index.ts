@@ -35,7 +35,8 @@ export const MaterialSymbols = {
 
   /** The names of all symbols, sorted. */
   get names(): readonly string[] {
-    return [...glyphMap().keys()].sort();
+    // By UTF-16 code units, as sort() without a comparison.
+    return [...glyphMap().keys()].sort((a, b) => Number(a > b) - Number(a < b));
   },
 
   /** The glyph of a symbol by its name, such as `warning`, or undefined when there is none. */

@@ -398,14 +398,7 @@ class MedicalImageModifier extends ChartModifier {
     if (input.kind !== 'pressed' || input.modifiers !== 0) {
       return 'ignored';
     }
-    const preset =
-      input.key === 'D1'
-        ? CtWindowPresets.brain
-        : input.key === 'D2'
-          ? CtWindowPresets.bone
-          : input.key === 'D3'
-            ? CtWindowPresets.lung
-            : undefined;
+    const preset = windowKeys.get(input.key);
     if (!preset) {
       return 'ignored';
     }
@@ -547,21 +540,7 @@ export class MedicalColorBarModifier extends ChartModifier {
 
   override onPointer(input: PointerInputEvent): ModifierResult {
     if (!this.isDragging) {
-      const bar =
-        input.kind === 'pressed' && input.changedButton === 'primary' ? this.hitsBar(input.position) : undefined;
-      if (!bar) {
-        return 'ignored';
-      }
-      if (input.clickCount >= 2) {
-        this.write(this.initial);
-        return 'handled';
-      }
-      this.isDragging = true;
-      this.pointerId = input.pointerId;
-      this.start = input.position;
-      this.bar = bar;
-      this.startWindow = this.read();
-      return 'capture';
+      return this.press(input);
     }
     if (input.pointerId !== this.pointerId) {
       return 'ignored';
@@ -584,8 +563,34 @@ export class MedicalColorBarModifier extends ChartModifier {
     this.isDragging = false;
   }
 
+  // A press on the color bar starts a drag; a double click there takes the window back to the first one.
+  private press(input: PointerInputEvent): ModifierResult {
+    const bar =
+      input.kind === 'pressed' && input.changedButton === 'primary' ? this.hitsBar(input.position) : undefined;
+    if (!bar) {
+      return 'ignored';
+    }
+    if (input.clickCount >= 2) {
+      this.write(this.initial);
+      return 'handled';
+    }
+    this.isDragging = true;
+    this.pointerId = input.pointerId;
+    this.start = input.position;
+    this.bar = bar;
+    this.startWindow = this.read();
+    return 'capture';
+  }
+
   private hitsBar(position: Point): MedicalColorBarModifier['bar'] {
     const placement = this.interaction?.hitAxis(position);
     return placement && placement.axis instanceof ColorAxis ? placement : undefined;
   }
 }
+
+// The keys 1, 2 and 3 choose the windows of the brain, the bone and the lung.
+const windowKeys = new Map<string, MedicalWindow>([
+  ['D1', CtWindowPresets.brain],
+  ['D2', CtWindowPresets.bone],
+  ['D3', CtWindowPresets.lung],
+]);

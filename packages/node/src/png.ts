@@ -39,7 +39,7 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   const view = new DataView(bytes.buffer);
   view.setUint32(0, data.length);
   for (let i = 0; i < 4; i++) {
-    bytes[4 + i] = type.charCodeAt(i);
+    bytes[4 + i] = type.codePointAt(i) ?? 0;
   }
   bytes.set(data, 8);
   view.setUint32(8 + data.length, crc32(bytes.subarray(4, 8 + data.length)));

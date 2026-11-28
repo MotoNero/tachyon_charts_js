@@ -1,6 +1,7 @@
 // Synthetic CT volumes without patient data, as MedicalPhantoms of the .NET version: a head and a chest built from
 // shapes in millimetres with a fixed noise, so that every run gives the same values as the .NET version.
 import { Point3D, VolumeData } from '@tachyon-charts/3d';
+import { roundHalfEven } from '@tachyon-charts/core';
 import { MedicalVolume, PatientOrientation } from './medical-image';
 
 const headSide = 256;
@@ -221,9 +222,7 @@ function noise(x: number, y: number, z: number, amount: number): number {
 function store(hu: number): number {
   // Math.Round of .NET rounds halves to even.
   const value = hu - intercept;
-  const floor = Math.floor(value);
-  const rounded = value - floor === 0.5 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(value);
-  return Math.min(Math.max(rounded, 0), 65535);
+  return Math.min(Math.max(roundHalfEven(value), 0), 65535);
 }
 
 interface Piece {

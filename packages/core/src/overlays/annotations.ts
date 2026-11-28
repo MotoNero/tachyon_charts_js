@@ -128,6 +128,46 @@ function readable(angle: number): number {
   return angle < f(-f(Math.PI / 2) - f(0.001)) ? f(angle + f(Math.PI)) : angle;
 }
 
+// Where along the line a label sits: at its start, its middle or its end.
+function placeShare(place: LabelPlace | undefined): number {
+  if (place === 'start') {
+    return 0;
+  }
+  return place === 'middle' ? 0.5 : 1;
+}
+
+// The text reads from the left or from below; the angle turns clockwise on the screen.
+function labelAngle(look: AnnotationAppearance, direction: Point): number {
+  if (look.labelTurn === 'alongLine') {
+    return readable(f(Math.atan2(direction.y, direction.x)));
+  }
+  return look.labelTurn === 'angle' ? f((-(look.labelAngle ?? 0) * Math.PI) / 180) : 0;
+}
+
+// The room of the sign before the text: a symbol and its gap, a drawn icon, or none.
+function iconWidth(look: AnnotationAppearance, symbolSize: number, height: number): number {
+  if (look.labelSymbol) {
+    return f(symbolSize + 2);
+  }
+  return (look.labelIcon ?? 'none') !== 'none' ? f(height * f(0.8)) : 0;
+}
+
+// The shift of a plate along the line from the end it sits at, so that it starts or ends there; none in the middle.
+function fromEnd(t: number, reach: number): number {
+  if (t === 0) {
+    return f(reach + plateGap);
+  }
+  return t === 1 ? f(-f(reach + plateGap)) : 0;
+}
+
+/** @internal Where a label sits when its appearance leaves it open, and its size and fill when it gives none. */
+export interface LabelPlacement {
+  readonly place: LabelPlace;
+  readonly side: LabelSide;
+  readonly size?: number;
+  readonly fill?: Rgba8;
+}
+
 /** @internal Draws a label on a plate beside a line from `from` to `to`, as AnnotationPainter.Label of the .NET version. */
 export function drawAnnotationLabel(
   canvas: OverlayCanvas,
@@ -136,11 +176,9 @@ export function drawAnnotationLabel(
   to: Point,
   look: AnnotationAppearance,
   color: Rgba8,
-  place: LabelPlace,
-  side: LabelSide,
-  defaultSize?: number,
-  defaultFill?: Rgba8,
+  placement: LabelPlacement,
 ): void {
+  const { place, side, size: defaultSize, fill: defaultFill } = placement;
   const size = look.labelSize ?? defaultSize ?? canvas.labelSize;
   const font = look.labelFont;
   const along = { x: f(to.x - from.x), y: f(to.y - from.y) };
@@ -151,32 +189,16 @@ export function drawAnnotationLabel(
   const chosenSide = (look.labelSide ?? 'auto') === 'auto' ? side : look.labelSide;
   const normal = chosenSide === 'before' ? before : { x: f(-before.x), y: f(-before.y) };
   const chosenPlace = (look.labelPlace ?? 'auto') === 'auto' ? place : look.labelPlace;
-  let t = 1;
-  if (chosenPlace === 'start') {
-    t = 0;
-  } else if (chosenPlace === 'middle') {
-    t = 0.5;
-  }
+  const t = placeShare(chosenPlace);
   const anchor = add(from, scaled(along, t));
-  // The text reads from the left or from below; the angle turns clockwise on the screen.
-  let angle = 0;
-  if (look.labelTurn === 'alongLine') {
-    angle = readable(f(Math.atan2(direction.y, direction.x)));
-  } else if (look.labelTurn === 'angle') {
-    angle = f((-(look.labelAngle ?? 0) * Math.PI) / 180);
-  }
+  const angle = labelAngle(look, direction);
   const u = { x: f(Math.cos(angle)), y: f(Math.sin(angle)) };
   const v = { x: f(-f(Math.sin(angle))), y: f(Math.cos(angle)) };
   let height = f(canvas.lineHeight(size, font) + 2);
   const symbol = look.labelSymbol;
   const symbolSize = symbol ? (symbol.size ?? f(height * f(0.9))) : 0;
   height = Math.max(height, f(symbolSize + 2));
-  let icon = 0;
-  if (symbol) {
-    icon = f(symbolSize + 2);
-  } else if ((look.labelIcon ?? 'none') !== 'none') {
-    icon = f(height * f(0.8));
-  }
+  const icon = iconWidth(look, symbolSize, height);
   const width = f(f(canvas.measureWidth(text, size, font) + platePadding * 2) + icon);
   const halfWidth = f(width / 2);
   const halfHeight = f(height / 2);
@@ -184,12 +206,7 @@ export function drawAnnotationLabel(
   const reach = (towards: Point): number =>
     f(f(Math.abs(dot(towards, u)) * halfWidth) + f(Math.abs(dot(towards, v)) * halfHeight));
   const offset = f(f(plateGap + f(look.labelOffset ?? 0)) + reach(normal));
-  let alongFromEnd = 0;
-  if (t === 0) {
-    alongFromEnd = f(reach(direction) + plateGap);
-  } else if (t === 1) {
-    alongFromEnd = f(-f(reach(direction) + plateGap));
-  }
+  const alongFromEnd = fromEnd(t, reach(direction));
   let center = add(add(anchor, scaled(normal, offset)), scaled(direction, alongFromEnd));
   center = keepInside(canvas, center, reach({ x: 1, y: 0 }), reach({ x: 0, y: 1 }));
   const corner = (x: number, y: number): Point => add(add(center, scaled(u, x)), scaled(v, y));
@@ -202,20 +219,7 @@ export function drawAnnotationLabel(
     corner(halfWidth, halfHeight),
     corner(-halfWidth, halfHeight),
   ];
-  if (fill.a > 0) {
-    canvas.fillPolygon(corners, fill);
-  }
-  const border = look.labelBorder;
-  if (border) {
-    for (let i = 0; i < corners.length; i++) {
-      canvas.drawLine(
-        corners[i] as Point,
-        corners[(i + 1) % corners.length] as Point,
-        look.labelBorderThickness ?? 1,
-        border,
-      );
-    }
-  }
+  drawPlate(canvas, corners, fill, look);
   const ink = look.labelColor ?? (fill.a > 0 ? canvas.colors.background : color);
   const iconMiddle = corner(f(f(-halfWidth + platePadding) + f(icon / 2)), 0);
   if (symbol) {
@@ -235,8 +239,7 @@ export function drawAnnotationLabel(
       look.labelIcon ?? 'none',
       iconMiddle,
       f(icon * f(0.8)),
-      u,
-      v,
+      { u, v },
       look.labelIconColor ?? ink,
       fill.a > 0 ? { ...fill, a: 255 } : canvas.colors.background,
     );
@@ -249,6 +252,25 @@ export function drawAnnotationLabel(
     canvas.drawTurnedText(text, textMiddle, angle, size, ink, undefined, font);
   }
   canvas.clip = clip;
+}
+
+// The plate of a label: its fill where it has one, and its border where the appearance asks for one.
+function drawPlate(canvas: OverlayCanvas, corners: readonly Point[], fill: Rgba8, look: AnnotationAppearance): void {
+  if (fill.a > 0) {
+    canvas.fillPolygon(corners, fill);
+  }
+  const border = look.labelBorder;
+  if (!border) {
+    return;
+  }
+  for (let i = 0; i < corners.length; i++) {
+    canvas.drawLine(
+      corners[i] as Point,
+      corners[(i + 1) % corners.length] as Point,
+      look.labelBorderThickness ?? 1,
+      border,
+    );
+  }
 }
 
 function keepInside(canvas: OverlayCanvas, center: Point, halfWidth: number, halfHeight: number): Point {
@@ -271,11 +293,11 @@ function drawIcon(
   icon: LabelIcon,
   middle: Point,
   size: number,
-  u: Point,
-  v: Point,
+  directions: { readonly u: Point; readonly v: Point },
   color: Rgba8,
   cut: Rgba8,
 ): void {
+  const { u, v } = directions;
   const half = f(size / 2);
   const at = (x: number, y: number): Point => add(add(middle, scaled(u, f(x))), scaled(v, f(y)));
   switch (icon) {
@@ -495,16 +517,10 @@ export abstract class Annotation extends ChartOverlay {
       return;
     }
     if (!isPlainLabel(this.look)) {
-      drawAnnotationLabel(
-        canvas,
-        label,
-        from,
-        to,
-        this.look,
-        this.colorValue,
-        axis.isHorizontal ? 'start' : 'end',
-        'before',
-      );
+      drawAnnotationLabel(canvas, label, from, to, this.look, this.colorValue, {
+        place: axis.isHorizontal ? 'start' : 'end',
+        side: 'before',
+      });
       return;
     }
     // A label at the top of an upright line, at the right end of a level one.
@@ -746,8 +762,7 @@ export class BoxAnnotation extends Annotation {
         { x: f(area.right), y: top },
         look,
         this.color,
-        'start',
-        'after',
+        { place: 'start', side: 'after' },
       );
     }
     this.setHandles(
@@ -824,6 +839,22 @@ export class BandAnnotation extends Annotation {
     this.setRange(start, end);
   }
 
+  // The start and the end as lines across the plot, when the appearance gives them a thickness.
+  private drawBandEdges(canvas: OverlayCanvas, plot: DipRect, first: number, second: number): void {
+    const edge = this.appearance.thickness;
+    if (edge === undefined) {
+      return;
+    }
+    const axis = this.axis;
+    const opaque = { ...this.color, a: 255 };
+    const dash = this.appearance.dash ?? 'solid';
+    for (const at of [first, second]) {
+      const from = axis.isHorizontal ? { x: f(at), y: f(plot.y) } : { x: f(plot.x), y: f(at) };
+      const to = axis.isHorizontal ? { x: f(at), y: f(plot.bottom) } : { x: f(plot.right), y: f(at) };
+      drawDashedLine(canvas, from, to, edge, opaque, dash);
+    }
+  }
+
   /** {@inheritDoc ChartOverlay.draw} */
   draw(canvas: OverlayCanvas): void {
     const plot = canvas.layout.plotArea;
@@ -841,16 +872,7 @@ export class BandAnnotation extends Annotation {
     canvas.clip = plot;
     canvas.fillRectangle(area, this.color);
     const look = this.appearance;
-    const edge = look.thickness;
-    if (edge !== undefined) {
-      const opaque = { ...this.color, a: 255 };
-      const dash = look.dash ?? 'solid';
-      for (const at of [first, second]) {
-        const from = axis.isHorizontal ? { x: f(at), y: f(plot.y) } : { x: f(plot.x), y: f(at) };
-        const to = axis.isHorizontal ? { x: f(at), y: f(plot.bottom) } : { x: f(plot.right), y: f(at) };
-        drawDashedLine(canvas, from, to, edge, opaque, dash);
-      }
-    }
+    this.drawBandEdges(canvas, plot, first, second);
     this.setBounds(area);
     if (this.label !== undefined && this.label.length > 0) {
       const top = f(area.y);
@@ -861,8 +883,7 @@ export class BandAnnotation extends Annotation {
         { x: f(area.right), y: top },
         look,
         { ...this.color, a: 255 },
-        'start',
-        'after',
+        { place: 'start', side: 'after' },
       );
     }
     // The edges of the start and the end, each as a line across the plot.
@@ -927,18 +948,12 @@ export class TextAnnotation extends Annotation {
     const look = this.appearance;
     if (!isPlainLabel(look)) {
       // From the place to the right: the text stands after it, turned and on a plate as the appearance asks.
-      drawAnnotationLabel(
-        canvas,
-        this.text,
-        position,
-        { x: f(position.x + 1), y: position.y },
-        look,
-        this.color,
-        'start',
-        'before',
-        this.fontSize,
-        { r: 0, g: 0, b: 0, a: 0 },
-      );
+      drawAnnotationLabel(canvas, this.text, position, { x: f(position.x + 1), y: position.y }, look, this.color, {
+        place: 'start',
+        side: 'before',
+        size: this.fontSize,
+        fill: { r: 0, g: 0, b: 0, a: 0 },
+      });
       const size = look.labelSize ?? this.fontSize;
       const font = look.labelFont;
       const height = canvas.lineHeight(size, font);
@@ -1045,7 +1060,7 @@ export class LineAnnotation extends Annotation {
           canvas.colors.background,
         );
       } else {
-        drawAnnotationLabel(canvas, this.label, a, b, look, this.color, 'end', 'before');
+        drawAnnotationLabel(canvas, this.label, a, b, look, this.color, { place: 'end', side: 'before' });
       }
     }
   }

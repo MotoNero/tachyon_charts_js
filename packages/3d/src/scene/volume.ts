@@ -397,45 +397,61 @@ export class Volume3D {
     if (!limitToBox(ray, low, high, span)) {
       return undefined;
     }
-    const [from, to] = span;
-    const step = (high.x - low.x) / this.data.width;
+    const march: March = { ray, low, high, from: span[0], to: span[1], step: (high.x - low.x) / this.data.width };
+    if (this.mode === 'maximum') {
+      return this.hitMaximum(march);
+    }
+    return this.mode === 'surface' ? this.hitSurface(march) : this.hitTransfer(march);
+  }
+
+  // The place of the highest value along the ray, unless it stays below the threshold of the slices.
+  private hitMaximum(march: March): VolumeHit | undefined {
+    const { ray, low, high, from, to, step } = march;
     const range = this.data.valueRange;
     const scale = range.max > range.min ? 1 / (range.max - range.min) : 0;
-    const valueAt = (place: readonly [number, number, number]): number => this.data.at(place[0], place[1], place[2]);
-    if (this.mode === 'maximum') {
-      let best = -Infinity;
-      let bestAlong = Number.NaN;
-      let bestPlace: [number, number, number] = [0, 0, 0];
-      for (let along = from; along <= to; along += step) {
-        const place = this.toRaster(rayAt(ray, along), low, high);
-        const value = valueAt(place);
-        if (value > best) {
-          best = value;
-          bestAlong = along;
-          bestPlace = place;
-        }
+    let best = -Infinity;
+    let bestAlong = Number.NaN;
+    let bestPlace: [number, number, number] = [0, 0, 0];
+    for (let along = from; along <= to; along += step) {
+      const place = this.toRaster(rayAt(ray, along), low, high);
+      const value = this.data.at(place[0], place[1], place[2]);
+      if (value > best) {
+        best = value;
+        bestAlong = along;
+        bestPlace = place;
       }
-      const share = (best - range.min) * scale;
-      return Number.isNaN(bestAlong) || share <= this.sliceThreshold
-        ? undefined
-        : { distance: bestAlong, box: rayAt(ray, bestAlong), place: bestPlace };
     }
-    if (this.mode === 'surface') {
-      const level = this.isoValue;
-      const below = valueAt(this.toRaster(rayAt(ray, from), low, high)) < level;
-      for (let along = from + step; along <= to; along += step) {
-        const place = this.toRaster(rayAt(ray, along), low, high);
-        if (valueAt(place) < level !== below) {
-          return { distance: along, box: rayAt(ray, along), place };
-        }
+    const share = (best - range.min) * scale;
+    return Number.isNaN(bestAlong) || share <= this.sliceThreshold
+      ? undefined
+      : { distance: bestAlong, box: rayAt(ray, bestAlong), place: bestPlace };
+  }
+
+  // The first place where the ray crosses the surface of equal value.
+  private hitSurface(march: March): VolumeHit | undefined {
+    const { ray, low, high, from, to, step } = march;
+    const level = this.isoValue;
+    const start = this.toRaster(rayAt(ray, from), low, high);
+    const below = this.data.at(start[0], start[1], start[2]) < level;
+    for (let along = from + step; along <= to; along += step) {
+      const place = this.toRaster(rayAt(ray, along), low, high);
+      if (this.data.at(place[0], place[1], place[2]) < level !== below) {
+        return { distance: along, box: rayAt(ray, along), place };
       }
-      return undefined;
     }
-    // Adds up opacity until it covers half of what lies behind.
+    return undefined;
+  }
+
+  // Adds up opacity until it covers half of what lies behind.
+  private hitTransfer(march: March): VolumeHit | undefined {
+    const { ray, low, high, from, to, step } = march;
+    const range = this.data.valueRange;
+    const scale = range.max > range.min ? 1 / (range.max - range.min) : 0;
     let covered = 0;
     for (let along = from; along <= to; along += step) {
       const place = this.toRaster(rayAt(ray, along), low, high);
-      covered += (1 - covered) * (this.transfer as TransferFunction3D).opacityAt((valueAt(place) - range.min) * scale);
+      const value = this.data.at(place[0], place[1], place[2]);
+      covered += (1 - covered) * (this.transfer as TransferFunction3D).opacityAt((value - range.min) * scale);
       if (covered >= 0.5) {
         return { distance: along, box: rayAt(ray, along), place };
       }
@@ -480,4 +496,14 @@ function contains(place: Point3D, low: Point3D, high: Point3D): boolean {
     place.z >= low.z &&
     place.z <= high.z
   );
+}
+
+// A ray through the box of a volume: its part inside, and the step of one cell.
+interface March {
+  readonly ray: Ray3D;
+  readonly low: Point3D;
+  readonly high: Point3D;
+  readonly from: number;
+  readonly to: number;
+  readonly step: number;
 }

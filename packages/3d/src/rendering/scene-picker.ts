@@ -99,6 +99,29 @@ export class ScenePicker {
     const state = { far: span[1], best: undefined as Pick3D | undefined };
     const scene = this.scene;
     const map = new BoxMap(scene.xAxis, scene.yAxis, scene.zAxis);
+    const probe: Probe = { ray, reach, near, state };
+    this.findOnSurfaces(probe);
+    this.findOnWaterfalls(probe);
+    this.findOnBars(probe, map);
+    this.findOnMeshes(probe);
+    this.findOnBubbles(ray, reach, near, state);
+    for (const line of scene.lines) {
+      this.findOnPoints(probe, line.points, line, true, map);
+    }
+    for (const scatter of scene.scatters) {
+      this.findOnPoints(probe, scatter.points, scatter, false, map);
+    }
+    for (const cloud of scene.clouds) {
+      this.findOnCloud(ray, reach, near, state, cloud, map);
+    }
+    this.findInVolumes(probe);
+    return state.best;
+  }
+
+  // The heights of a surface, at the node nearest to where the ray meets them.
+  private findOnSurfaces(probe: Probe): void {
+    const { ray, near, state } = probe;
+    const scene = this.scene;
     for (const surface of scene.surfaces) {
       const data = surface.data;
       const place = gridPlace(scene, surface.x, surface.y, data.width, data.height);
@@ -125,6 +148,12 @@ export class ScenePicker {
         };
       }
     }
+  }
+
+  // The rows of a waterfall as heights, the newest in front; a gap in the data is no hit.
+  private findOnWaterfalls(probe: Probe): void {
+    const { ray, near, state } = probe;
+    const scene = this.scene;
     for (const waterfall of scene.waterfalls) {
       const data = waterfall.data;
       const first = data.totalRows - data.rows;
@@ -138,23 +167,27 @@ export class ScenePicker {
       const hit = findInGrid(ray, place, near, state.far, (i, j, from, to) =>
         hitHeights(ray, place, height, i, j, from, to),
       );
-      if (hit) {
-        const [column, row] = nearestNode(place, rayAt(ray, hit.distance));
-        const value = data.read(first + row, column);
-        if (Number.isFinite(value)) {
-          state.far = hit.distance;
-          state.best = {
-            position: new Point3D(
-              across(waterfall.x.min, waterfall.x.max, column, data.columns),
-              across(waterfall.y.min, waterfall.y.max, row, data.rows),
-              value,
-            ),
-            source: waterfall,
-            box: rayAt(ray, hit.distance),
-          };
-        }
+      const [column, row] = hit ? nearestNode(place, rayAt(ray, hit.distance)) : [0, 0];
+      const value = hit ? data.read(first + row, column) : Number.NaN;
+      if (hit && Number.isFinite(value)) {
+        state.far = hit.distance;
+        state.best = {
+          position: new Point3D(
+            across(waterfall.x.min, waterfall.x.max, column, data.columns),
+            across(waterfall.y.min, waterfall.y.max, row, data.rows),
+            value,
+          ),
+          source: waterfall,
+          box: rayAt(ray, hit.distance),
+        };
       }
     }
+  }
+
+  // The columns of bars as boxes in their cells.
+  private findOnBars(probe: Probe, map: BoxMap): void {
+    const { ray, near, state } = probe;
+    const scene = this.scene;
     for (const bars of scene.bars) {
       const data = bars.data;
       const place = bars.cells(scene);
@@ -185,37 +218,39 @@ export class ScenePicker {
         };
       }
     }
+  }
+
+  // The triangles of meshes through their trees; the place and value blended from the corners.
+  private findOnMeshes(probe: Probe): void {
+    const { ray, near, state } = probe;
     for (const entry of this.meshes.values()) {
       const hit = entry.tree.find(ray, near, state.far);
-      if (hit) {
-        state.far = hit.distance;
-        const [a, b, c] = entry.tree.corners(hit.triangle);
-        const vertices = entry.mesh.vertices;
-        const w = 1 - hit.u - hit.v;
-        const pa = (vertices[a] as { position: Point3D }).position;
-        const pb = (vertices[b] as { position: Point3D }).position;
-        const pc = (vertices[c] as { position: Point3D }).position;
-        const values = entry.mesh.values;
-        state.best = {
-          position: pa.times(w).plus(pb.times(hit.u)).plus(pc.times(hit.v)),
-          source: entry.source,
-          box: rayAt(ray, hit.distance),
-          ...(values
-            ? { value: (values[a] as number) * w + (values[b] as number) * hit.u + (values[c] as number) * hit.v }
-            : {}),
-        };
+      if (!hit) {
+        continue;
       }
+      state.far = hit.distance;
+      const [a, b, c] = entry.tree.corners(hit.triangle);
+      const vertices = entry.mesh.vertices;
+      const w = 1 - hit.u - hit.v;
+      const pa = (vertices[a] as { position: Point3D }).position;
+      const pb = (vertices[b] as { position: Point3D }).position;
+      const pc = (vertices[c] as { position: Point3D }).position;
+      const values = entry.mesh.values;
+      state.best = {
+        position: pa.times(w).plus(pb.times(hit.u)).plus(pc.times(hit.v)),
+        source: entry.source,
+        box: rayAt(ray, hit.distance),
+        ...(values
+          ? { value: (values[a] as number) * w + (values[b] as number) * hit.u + (values[c] as number) * hit.v }
+          : {}),
+      };
     }
-    this.findOnBubbles(ray, reach, near, state);
-    for (const line of scene.lines) {
-      this.findOnPoints(ray, reach, near, state, line.points, line, true, map);
-    }
-    for (const scatter of scene.scatters) {
-      this.findOnPoints(ray, reach, near, state, scatter.points, scatter, false, map);
-    }
-    for (const cloud of scene.clouds) {
-      this.findOnCloud(ray, reach, near, state, cloud, map);
-    }
+  }
+
+  // Volumes on their slices where they show them, else along the ray as their mode shows them.
+  private findInVolumes(probe: Probe): void {
+    const { ray, near, state } = probe;
+    const scene = this.scene;
     for (const volume of scene.volumes) {
       const found =
         (volume.showsSlices ? volume.findOnSlice(ray, scene, near, state.far) : undefined) ??
@@ -230,7 +265,6 @@ export class ScenePicker {
         };
       }
     }
-    return state.best;
   }
 
   // A bubble in pixels has the radius of so many pixels at its distance.
@@ -241,26 +275,7 @@ export class ScenePicker {
     state: { far: number; best: Pick3D | undefined },
   ): void {
     for (const [bubbles, entry] of this.bubbles) {
-      let found = -1;
-      const places = entry.places;
-      for (let i = 0; i < entry.numbers.length; i++) {
-        const at = i * 4;
-        const offset = ray.start.minus(
-          new Point3D(places[at] as number, places[at + 1] as number, places[at + 2] as number),
-        );
-        const along = Point3D.dot(offset, ray.direction);
-        const size = places[at + 3] as number;
-        const radius = size > 0 ? size : ((-size / 2) * reachAt(reach, -along)) / 6;
-        const miss = Point3D.dot(offset, offset) - along * along;
-        if (miss > radius * radius) {
-          continue;
-        }
-        const distance = -along - Math.sqrt(radius * radius - miss);
-        if (distance >= near && distance <= state.far) {
-          state.far = distance;
-          found = i;
-        }
-      }
+      const found = nearestBubble(ray, reach, near, state, entry.places, entry.numbers.length);
       if (found >= 0) {
         const number = entry.numbers[found] as number;
         const value = bubbles.values?.[number];
@@ -276,10 +291,7 @@ export class ScenePicker {
 
   // The point or line piece nearest along the ray within the reach of the pointer.
   private findOnPoints(
-    ray: Ray3D,
-    reach: PickReach,
-    near: number,
-    state: { far: number; best: Pick3D | undefined },
+    probe: Probe,
     points: { readonly count: number; read(index: number): Point3D },
     source: object,
     isLine: boolean,
@@ -295,20 +307,11 @@ export class ScenePicker {
       }
       if (isLine) {
         if (before) {
-          const hit = pieceDistance(ray, before.box, box);
-          if (hit.along >= near && hit.along <= state.far && hit.distance <= reachAt(reach, hit.along)) {
-            state.far = hit.along;
-            const nearest = hit.share < 0.5 ? before : { data, box };
-            state.best = { position: nearest.data, source, box: nearest.box };
-          }
+          testPiece(probe, before, { data, box }, source);
         }
         before = { data, box };
       } else {
-        const along = Point3D.dot(box.minus(ray.start), ray.direction);
-        if (along >= near && along <= state.far && box.minus(rayAt(ray, along)).length <= reachAt(reach, along)) {
-          state.far = along;
-          state.best = { position: data, source, box };
-        }
+        testPoint(probe, data, box, source);
       }
     }
   }
@@ -374,5 +377,70 @@ export class ScenePicker {
         return;
       }
     }
+  }
+}
+
+// The bubble the ray meets first between near and the far end of the state, which it moves there; -1 for none.
+function nearestBubble(
+  ray: Ray3D,
+  reach: PickReach,
+  near: number,
+  state: { far: number },
+  places: ArrayLike<number>,
+  count: number,
+): number {
+  let found = -1;
+  for (let i = 0; i < count; i++) {
+    const at = i * 4;
+    const offset = ray.start.minus(
+      new Point3D(places[at] as number, places[at + 1] as number, places[at + 2] as number),
+    );
+    const along = Point3D.dot(offset, ray.direction);
+    const size = places[at + 3] as number;
+    const radius = size > 0 ? size : ((-size / 2) * reachAt(reach, -along)) / 6;
+    const miss = Point3D.dot(offset, offset) - along * along;
+    if (miss > radius * radius) {
+      continue;
+    }
+    const distance = -along - Math.sqrt(radius * radius - miss);
+    if (distance >= near && distance <= state.far) {
+      state.far = distance;
+      found = i;
+    }
+  }
+  return found;
+}
+
+// What a search along a ray carries: the ray, the reach of the pointer, the near end and the best hit so far.
+interface Probe {
+  readonly ray: Ray3D;
+  readonly reach: PickReach;
+  readonly near: number;
+  readonly state: { far: number; best: Pick3D | undefined };
+}
+
+// A piece of a line between two points: hit when the ray passes within reach, at the nearer of its ends.
+function testPiece(
+  probe: Probe,
+  before: { data: Point3D; box: Point3D },
+  current: { data: Point3D; box: Point3D },
+  source: object,
+): void {
+  const { ray, reach, near, state } = probe;
+  const hit = pieceDistance(ray, before.box, current.box);
+  if (hit.along >= near && hit.along <= state.far && hit.distance <= reachAt(reach, hit.along)) {
+    state.far = hit.along;
+    const nearest = hit.share < 0.5 ? before : current;
+    state.best = { position: nearest.data, source, box: nearest.box };
+  }
+}
+
+// A single point: hit when the ray passes within reach of it.
+function testPoint(probe: Probe, data: Point3D, box: Point3D, source: object): void {
+  const { ray, reach, near, state } = probe;
+  const along = Point3D.dot(box.minus(ray.start), ray.direction);
+  if (along >= near && along <= state.far && box.minus(rayAt(ray, along)).length <= reachAt(reach, along)) {
+    state.far = along;
+    state.best = { position: data, source, box };
   }
 }

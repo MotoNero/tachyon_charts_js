@@ -314,7 +314,7 @@ class SvgFrame implements CommandList {
     if (path === '') {
       return;
     }
-    const width = style.widthInPixels <= 1 ? 1 : style.widthInPixels;
+    const width = Math.max(style.widthInPixels, 1);
     const open = this.openClip(style.clip);
     const radius = style.glowRadius ?? 0;
     if (radius > 0) {
@@ -351,7 +351,7 @@ class SvgFrame implements CommandList {
     if (markerCount >= splatCount && canSplat(style)) {
       const { width, height } = target.size;
       const image = new ImageData(width, height);
-      splatMarkers(buffer.floats, buffer.words, firstMarker, markerCount, style, image.data, width, height);
+      splatMarkers(buffer.floats, buffer.words, firstMarker, markerCount, style, image);
       this.picture(image, 0, 0);
       return;
     }

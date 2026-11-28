@@ -326,24 +326,7 @@ export class DrawingLayer extends ChartOverlay {
     isSelected: boolean,
   ): void {
     const shapes = buildShapes(this, layout, kind, points);
-    const area = layout.plotArea;
-    for (const band of shapes.bands) {
-      const corners = clipPolygon(band, area);
-      for (let i = 2; i < corners.length; i++) {
-        canvas.fillTriangle(corners[0] as Point, corners[i - 1] as Point, corners[i] as Point, { ...color, a: 28 });
-      }
-    }
-    for (const segment of shapes.segments) {
-      const clipped = clipLine(segment.from, segment.to, area);
-      if (clipped) {
-        canvas.drawLine(
-          clipped[0],
-          clipped[1],
-          segment.isFaint ? 1 : thickness,
-          segment.isFaint ? { ...color, a: 150 } : color,
-        );
-      }
-    }
+    drawShapes(canvas, shapes, layout.plotArea, color, thickness);
     for (const label of shapes.labels) {
       canvas.drawText(label.text, roundHalfEven(label.position.x), roundHalfEven(label.position.y), labelSize, color);
     }
@@ -386,7 +369,7 @@ export function buildShapes(
   switch (kind) {
     case 'fibonacciRetracement':
       if (points.length >= 2) {
-        levels(layer, layout, p(0), p(1), p(1).x, retracement, false, result);
+        levels(layer, layout, { from: p(0), to: p(1) }, p(1).x, retracement, false, result);
         segments.push({ from: a(0), to: a(1), isFaint: true });
       }
       break;
@@ -394,7 +377,7 @@ export function buildShapes(
       if (points.length >= 3) {
         const move = p(1).y - p(0).y;
         const end = p(2).x + (p(1).x - p(0).x);
-        levels(layer, layout, p(2), { x: p(2).x, y: p(2).y + move }, end, extension, true, result);
+        levels(layer, layout, { from: p(2), to: { x: p(2).x, y: p(2).y + move } }, end, extension, true, result);
         polyline(at.slice(0, 3), segments, true);
       }
       break;
@@ -469,8 +452,9 @@ function insideEdge(point: Point, edge: number, area: DipRect): boolean {
   }
 }
 
-function crossEdge(a: Point, b: Point, edge: number, area: DipRect): Point {
-  const delta = sub(b, a);
+function crossEdge(start: Point, end: Point, edge: number, area: DipRect): Point {
+  const a = start;
+  const delta = sub(end, a);
   let t: number;
   switch (edge) {
     case 0:
@@ -546,13 +530,13 @@ function percent(ratio: number): string {
 function levels(
   layer: DrawingLayer,
   layout: ChartLayoutResult,
-  from: DrawingPoint,
-  to: DrawingPoint,
+  span: { readonly from: DrawingPoint; readonly to: DrawingPoint },
   end: number,
   ratios: readonly number[],
   isExtension: boolean,
   result: { segments: DrawingSegment[]; labels: DrawingLabel[]; bands: DrawingBand[] },
 ): void {
+  const { from, to } = span;
   let previous: Point | undefined;
   let previousEnd: Point = { x: 0, y: 0 };
   for (const ratio of ratios) {
@@ -581,9 +565,11 @@ function channel(a: Point, b: Point, c: Point, result: { segments: DrawingSegmen
   const offset = f(c.y - f(a.y + f(f(c.x - a.x) * slope)));
   const a2 = { x: a.x, y: f(a.y + offset) };
   const b2 = { x: b.x, y: f(b.y + offset) };
-  result.segments.push({ from: a, to: b, isFaint: false });
-  result.segments.push({ from: a2, to: b2, isFaint: false });
-  result.segments.push({ from: half(a, a2), to: half(b, b2), isFaint: true });
+  result.segments.push(
+    { from: a, to: b, isFaint: false },
+    { from: a2, to: b2, isFaint: false },
+    { from: half(a, a2), to: half(b, b2), isFaint: true },
+  );
   result.bands.push([a, b, b2, a2]);
 }
 
@@ -596,10 +582,12 @@ function pitchfork(pivot: Point, first: Point, second: Point, area: DipRect, seg
     return;
   }
   const reach = f(f(Math.sqrt(area.width * area.width + area.height * area.height) / f(Math.sqrt(lengthSquared))) + 1);
-  segments.push({ from: pivot, to: add(pivot, mul(direction, reach)), isFaint: false });
-  segments.push({ from: first, to: add(first, mul(direction, reach)), isFaint: false });
-  segments.push({ from: second, to: add(second, mul(direction, reach)), isFaint: false });
-  segments.push({ from: first, to: second, isFaint: true });
+  segments.push(
+    { from: pivot, to: add(pivot, mul(direction, reach)), isFaint: false },
+    { from: first, to: add(first, mul(direction, reach)), isFaint: false },
+    { from: second, to: add(second, mul(direction, reach)), isFaint: false },
+    { from: first, to: second, isFaint: true },
+  );
 }
 
 function harmonic(
@@ -730,21 +718,13 @@ export function readDrawings(json: string): Drawing[] {
 }
 
 function listEdit(layer: DrawingLayer, drawing: Drawing, isAdded: boolean): ChartEdit {
-  const apply = (add: boolean): void => {
-    if (add) {
-      layer.add(drawing);
-    } else {
-      layer.remove(drawing);
-    }
+  const add = (): void => {
+    layer.add(drawing);
   };
-  return {
-    undo: () => {
-      apply(!isAdded);
-    },
-    redo: () => {
-      apply(isAdded);
-    },
+  const remove = (): void => {
+    layer.remove(drawing);
   };
+  return isAdded ? { undo: remove, redo: add } : { undo: add, redo: remove };
 }
 
 function pointsEdit(
@@ -853,6 +833,31 @@ export class DrawingModifier extends ChartModifier {
     this.isBrushing = false;
   }
 
+  // The brush follows a drag: pressed starts it, each move adds a point, release completes it.
+  private brush(
+    interaction: ChartInteraction,
+    layer: DrawingLayer,
+    input: PointerInputEvent,
+    point: DrawingPoint,
+  ): ModifierResult {
+    const draft = layer.draft;
+    if (input.kind === 'pressed' && input.changedButton === 'primary') {
+      this.isBrushing = true;
+      layer.setDraft([point], undefined);
+      return 'capture';
+    }
+    if (input.kind === 'moved' && this.isBrushing) {
+      layer.setDraft([...draft, point], undefined);
+      return 'handled';
+    }
+    if (input.kind === 'released' && this.isBrushing) {
+      this.isBrushing = false;
+      this.complete(interaction, layer, 'brush', [...draft, point]);
+      return 'release';
+    }
+    return 'ignored';
+  }
+
   private create(
     interaction: ChartInteraction,
     layer: DrawingLayer,
@@ -862,21 +867,7 @@ export class DrawingModifier extends ChartModifier {
   ): ModifierResult {
     const draft = layer.draft;
     if (tool === 'brush') {
-      if (input.kind === 'pressed' && input.changedButton === 'primary') {
-        this.isBrushing = true;
-        layer.setDraft([point], undefined);
-        return 'capture';
-      }
-      if (input.kind === 'moved' && this.isBrushing) {
-        layer.setDraft([...draft, point], undefined);
-        return 'handled';
-      }
-      if (input.kind === 'released' && this.isBrushing) {
-        this.isBrushing = false;
-        this.complete(interaction, layer, tool, [...draft, point]);
-        return 'release';
-      }
-      return 'ignored';
+      return this.brush(interaction, layer, input, point);
     }
     if (input.kind === 'moved') {
       if (draft.length > 0) {
@@ -989,4 +980,31 @@ export function drawings(builder: ChartBuilder, created?: (layer: DrawingLayer) 
       return layer;
     })
     .addModifier(() => new DrawingModifier());
+}
+
+// The bands of a drawing as faint fills and its segments as lines, both clipped to the plot.
+function drawShapes(
+  canvas: OverlayCanvas,
+  shapes: ReturnType<typeof buildShapes>,
+  area: DipRect,
+  color: Rgba8,
+  thickness: number,
+): void {
+  for (const band of shapes.bands) {
+    const corners = clipPolygon(band, area);
+    for (let i = 2; i < corners.length; i++) {
+      canvas.fillTriangle(corners[0] as Point, corners[i - 1] as Point, corners[i] as Point, { ...color, a: 28 });
+    }
+  }
+  for (const segment of shapes.segments) {
+    const clipped = clipLine(segment.from, segment.to, area);
+    if (clipped) {
+      canvas.drawLine(
+        clipped[0],
+        clipped[1],
+        segment.isFaint ? 1 : thickness,
+        segment.isFaint ? { ...color, a: 150 } : color,
+      );
+    }
+  }
 }

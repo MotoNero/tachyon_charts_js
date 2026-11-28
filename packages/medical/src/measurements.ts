@@ -289,11 +289,12 @@ function cross(outline: readonly MedicalPoint[], y: number, crossings: number[])
 }
 
 function validate(kind: MedicalMeasurementKind, points: readonly MedicalPoint[]): readonly MedicalPoint[] {
-  const needed = kind === 'angle' ? 3 : kind === 'freehand' ? -3 : 2;
-  if ((needed > 0 && points.length !== needed) || (needed < 0 && points.length < -needed)) {
-    throw new RangeError(
-      `A ${kind} needs ${needed > 0 ? `exactly ${String(needed)}` : `at least ${String(-needed)}`} points, not ${String(points.length)}.`,
-    );
+  // A freehand region takes at least three points, an angle exactly three, the others exactly two.
+  const isOpen = kind === 'freehand';
+  const needed = kind === 'angle' || isOpen ? 3 : 2;
+  if (isOpen ? points.length < needed : points.length !== needed) {
+    const amount = isOpen ? `at least ${String(needed)}` : `exactly ${String(needed)}`;
+    throw new RangeError(`A ${kind} needs ${amount} points, not ${String(points.length)}.`);
   }
   return points.map((point) => {
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
@@ -305,7 +306,10 @@ function validate(kind: MedicalMeasurementKind, points: readonly MedicalPoint[])
 
 /** @internal The name a measurement gets when none is given. */
 export function defaultName(kind: MedicalMeasurementKind): string {
-  return kind === 'distance' ? 'Distance' : kind === 'angle' ? 'Angle' : 'Region';
+  if (kind === 'distance') {
+    return 'Distance';
+  }
+  return kind === 'angle' ? 'Angle' : 'Region';
 }
 
 function format(kind: MedicalMeasurementKind, result: MedicalMeasurementResult, unit: string): string {
@@ -807,7 +811,8 @@ function drawToolBar(
     canvas.fillRectangle(bounds, isChosen ? { ...selectedColor, a: 90 } : { ...back, a: isHovered ? 250 : 210 });
     canvas.drawRectangle(bounds, isChosen ? selectedColor : { ...ink, a: isHovered ? 200 : 90 });
     const isEnabled = button !== 'delete' || canDelete;
-    symbol(canvas, button, bounds, isEnabled ? (isChosen ? selectedColor : ink) : { ...ink, a: 70 });
+    const chosenInk = isChosen ? selectedColor : ink;
+    symbol(canvas, button, bounds, isEnabled ? chosenInk : { ...ink, a: 70 });
   });
   if (hovered !== undefined) {
     const index = buttons.indexOf(hovered);
@@ -1054,8 +1059,7 @@ export class MedicalMeasurementModifier extends ChartModifier {
     this.isDrawing = false;
     const finished = tool === 'freehand' ? grown(draft, point) : [draft[0] as MedicalPoint, point];
     const isTooSmall =
-      tool !== 'freehand' &&
-      floatDistance(finished[0] as MedicalPoint, finished[finished.length - 1] as MedicalPoint) < 0.5;
+      tool !== 'freehand' && floatDistance(finished[0] as MedicalPoint, finished.at(-1) as MedicalPoint) < 0.5;
     if (isTooSmall || (tool === 'freehand' && finished.length < 3)) {
       this.parts.setDraft(undefined);
     } else if (tool === 'angle') {
@@ -1119,7 +1123,7 @@ function moved(
 }
 
 function grown(draft: readonly MedicalPoint[], point: MedicalPoint): readonly MedicalPoint[] {
-  return floatDistance(draft[draft.length - 1] as MedicalPoint, point) >= freehandStep ? [...draft, point] : draft;
+  return floatDistance(draft.at(-1) as MedicalPoint, point) >= freehandStep ? [...draft, point] : draft;
 }
 
 // In single precision, as the .NET version measures the steps of a drawn path.

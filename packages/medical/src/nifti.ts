@@ -194,6 +194,61 @@ async function unpacked(bytes: Uint8Array): Promise<Uint8Array> {
   }
 }
 
+type NiftiHeader = ReturnType<typeof readHeader>;
+
+// The values of the volume: labels, integers of up to 16 bits as words with their scale, or scaled floats; slices
+// that run against the patient turned over.
+function volumeData(view: DataView, header: NiftiHeader, asLabels: boolean, reversed: boolean): VolumeData {
+  const { width, height, depth } = header;
+  if (asLabels) {
+    return new VolumeData(turned(labelValues(view, header), header, reversed), width, height, depth);
+  }
+  if (header.type === 2 || header.type === 256 || header.type === 4 || header.type === 512) {
+    // Integers of up to 16 bits stay two bytes each with their scale; signed ones move up by 32768.
+    const lift = header.type === 256 || header.type === 4 ? 32768 : 0;
+    const words = new Uint16Array(width * height * depth);
+    for (let i = 0; i < words.length; i++) {
+      words[i] = stored(view, i * header.bytes, header.type, header.little) + lift;
+    }
+    return new VolumeData(
+      turned(words, header, reversed),
+      width,
+      height,
+      depth,
+      header.slope,
+      header.intercept - lift * header.slope,
+    );
+  }
+  const values = new Float32Array(width * height * depth);
+  for (let i = 0; i < values.length; i++) {
+    values[i] = stored(view, i * header.bytes, header.type, header.little) * header.slope + header.intercept;
+  }
+  return new VolumeData(turned(values, header, reversed), width, height, depth);
+}
+
+// The labels of a mask: integers from zero through 65,535 after the scale.
+function labelValues(view: DataView, header: NiftiHeader): Uint16Array {
+  if (header.type === 16 || header.type === 64) {
+    throw new NiftiReadError('The NIfTI datatype is not an integer label type.');
+  }
+  const labels = new Uint16Array(header.width * header.height * header.depth);
+  for (let i = 0; i < labels.length; i++) {
+    const value = stored(view, i * header.bytes, header.type, header.little) * header.slope + header.intercept;
+    if (!(Number.isFinite(value) && value >= 0 && value <= 65535 && value === Math.trunc(value))) {
+      throw new NiftiReadError('The scaled NIfTI values are not integer labels from zero through 65,535.');
+    }
+    labels[i] = value;
+  }
+  return labels;
+}
+
+function turned<T extends Uint16Array | Float32Array>(values: T, header: NiftiHeader, reversed: boolean): T {
+  if (reversed) {
+    reverseSlices(values, header.width, header.height, header.depth);
+  }
+  return values;
+}
+
 function readVolume(bytes: Uint8Array, asLabels = false): MedicalVolume {
   const header = readHeader(bytes);
   const { width, height, depth } = header;
@@ -227,44 +282,7 @@ function readVolume(bytes: Uint8Array, asLabels = false): MedicalVolume {
   if (reversed) {
     origin = origin.plus(slices.times((depth - 1) * sliceSpacing));
   }
-  let data: VolumeData;
-  if (asLabels) {
-    if (header.type === 16 || header.type === 64) {
-      throw new NiftiReadError('The NIfTI datatype is not an integer label type.');
-    }
-    const labels = new Uint16Array(count);
-    for (let i = 0; i < count; i++) {
-      const value = stored(view, i * header.bytes, header.type, header.little) * header.slope + header.intercept;
-      if (!(Number.isFinite(value) && value >= 0 && value <= 65535 && value === Math.trunc(value))) {
-        throw new NiftiReadError('The scaled NIfTI values are not integer labels from zero through 65,535.');
-      }
-      labels[i] = value;
-    }
-    if (reversed) {
-      reverseSlices(labels, width, height, depth);
-    }
-    data = new VolumeData(labels, width, height, depth);
-  } else if (header.type === 2 || header.type === 256 || header.type === 4 || header.type === 512) {
-    // Integers of up to 16 bits stay two bytes each with their scale; signed ones move up by 32768.
-    const lift = header.type === 256 || header.type === 4 ? 32768 : 0;
-    const words = new Uint16Array(count);
-    for (let i = 0; i < count; i++) {
-      words[i] = stored(view, i * header.bytes, header.type, header.little) + lift;
-    }
-    if (reversed) {
-      reverseSlices(words, width, height, depth);
-    }
-    data = new VolumeData(words, width, height, depth, header.slope, header.intercept - lift * header.slope);
-  } else {
-    const values = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-      values[i] = stored(view, i * header.bytes, header.type, header.little) * header.slope + header.intercept;
-    }
-    if (reversed) {
-      reverseSlices(values, width, height, depth);
-    }
-    data = new VolumeData(values, width, height, depth);
-  }
+  const data = volumeData(view, header, asLabels, reversed);
   return new MedicalVolume(
     data,
     { row: rowSpacing, column: columnSpacing },

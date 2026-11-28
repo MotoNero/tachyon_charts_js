@@ -28,8 +28,8 @@ export function formatValue(value: number, culture: Culture): string {
   const sign = whole.startsWith(culture.negativeSign) ? culture.negativeSign : '';
   const digits = sign ? whole.slice(sign.length) : whole;
   const group = decimal === ',' ? '.' : ',';
-  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, group);
-  const kept = fraction.replace(/0+$/, '');
+  const grouped = groupDigits(digits, group);
+  const kept = trimZeros(fraction);
   const text = kept.length > 0 ? `${grouped}${decimal}${kept}` : grouped;
   return text === '0' ? '0' : sign + text;
 }
@@ -98,81 +98,109 @@ export class ValueLabels3D extends ChartOverlay {
 
   private collect(): [Point3D, number][] {
     const labels: [Point3D, number][] = [];
-    const scene = this.scene;
-    const addGrid = (data: HeatmapData, x0: number, dx: number, y0: number, dy: number): void => {
-      const step = Math.max(1, Math.ceil(Math.sqrt((data.width * data.height) / budget)));
-      for (let row = 0; row < data.height; row += step) {
-        for (let column = 0; column < data.width; column += step) {
-          const value = data.at(column, row);
-          if (Number.isFinite(value)) {
-            labels.push([new Point3D(x0 + column * dx, y0 + row * dy, value), value]);
-          }
-        }
-      }
-    };
-    const addArrays = (x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number>): void => {
-      const count = Math.min(x.length, y.length, z.length);
-      for (let i = 0; i < count; i += stride(count)) {
-        const value = z[i] as number;
-        if (Number.isFinite(value)) {
-          labels.push([new Point3D(x[i] as number, y[i] as number, value), value]);
-        }
-      }
-    };
-    // Columns at the middle of their cells, surfaces at the corners of their grid; both evenly thinned.
-    for (const bars of scene.bars) {
-      if (bars.showsValues) {
-        const data = bars.data;
-        const spanX = bars.x.max - bars.x.min;
-        const spanY = bars.y.max - bars.y.min;
-        addGrid(
-          data,
-          bars.x.min + (0.5 * spanX) / data.width,
-          spanX / data.width,
-          bars.y.min + (0.5 * spanY) / data.height,
-          spanY / data.height,
-        );
-      }
-    }
-    for (const surface of scene.surfaces) {
-      if (surface.showsValues) {
-        const data = surface.data;
-        addGrid(
-          data,
-          surface.x.min,
-          (surface.x.max - surface.x.min) / Math.max(data.width - 1, 1),
-          surface.y.min,
-          (surface.y.max - surface.y.min) / Math.max(data.height - 1, 1),
-        );
-      }
-    }
-    for (const element of [...scene.lines, ...scene.scatters]) {
-      if (element.showsValues) {
-        const points = element.points;
-        const count = points.count;
-        for (let i = 0; i < count; i += stride(count)) {
-          const point = points.read(i);
-          if (Number.isFinite(point.z)) {
-            labels.push([point, point.z]);
-          }
-        }
-      }
-    }
-    for (const bubbles of scene.bubbles) {
-      if (bubbles.showsValues) {
-        addArrays(bubbles.x, bubbles.y, bubbles.z);
-      }
-    }
-    for (const map of scene.maps) {
-      if (map.showsValues) {
-        addArrays(map.x, map.y, map.z);
-      }
-    }
-    for (const cloud of scene.clouds) {
-      if (cloud.showsValues) {
-        addArrays(cloud.x, cloud.y, cloud.z);
-      }
-    }
+    gridLabels(this.scene, labels);
+    traceLabels(this.scene, labels);
     return labels;
   }
+}
+
+type Labels = [Point3D, number][];
+
+// The values of a grid, evenly thinned to the budget.
+function addGrid(labels: Labels, data: HeatmapData, x0: number, dx: number, y0: number, dy: number): void {
+  const step = Math.max(1, Math.ceil(Math.sqrt((data.width * data.height) / budget)));
+  for (let row = 0; row < data.height; row += step) {
+    for (let column = 0; column < data.width; column += step) {
+      const value = data.at(column, row);
+      if (Number.isFinite(value)) {
+        labels.push([new Point3D(x0 + column * dx, y0 + row * dy, value), value]);
+      }
+    }
+  }
+}
+
+// The heights of points given as three arrays, evenly thinned.
+function addArrays(labels: Labels, x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number>): void {
+  const count = Math.min(x.length, y.length, z.length);
+  for (let i = 0; i < count; i += stride(count)) {
+    const value = z[i] as number;
+    if (Number.isFinite(value)) {
+      labels.push([new Point3D(x[i] as number, y[i] as number, value), value]);
+    }
+  }
+}
+
+// Columns at the middle of their cells, surfaces at the corners of their grid; both evenly thinned.
+function gridLabels(scene: Scene3D, labels: Labels): void {
+  for (const bars of scene.bars) {
+    if (bars.showsValues) {
+      const data = bars.data;
+      const spanX = bars.x.max - bars.x.min;
+      const spanY = bars.y.max - bars.y.min;
+      addGrid(
+        labels,
+        data,
+        bars.x.min + (0.5 * spanX) / data.width,
+        spanX / data.width,
+        bars.y.min + (0.5 * spanY) / data.height,
+        spanY / data.height,
+      );
+    }
+  }
+  for (const surface of scene.surfaces) {
+    if (surface.showsValues) {
+      const data = surface.data;
+      addGrid(
+        labels,
+        data,
+        surface.x.min,
+        (surface.x.max - surface.x.min) / Math.max(data.width - 1, 1),
+        surface.y.min,
+        (surface.y.max - surface.y.min) / Math.max(data.height - 1, 1),
+      );
+    }
+  }
+}
+
+// Lines, points, bubbles, maps and clouds at their points, evenly thinned.
+function traceLabels(scene: Scene3D, labels: Labels): void {
+  for (const element of [...scene.lines, ...scene.scatters]) {
+    if (!element.showsValues) {
+      continue;
+    }
+    const points = element.points;
+    const count = points.count;
+    for (let i = 0; i < count; i += stride(count)) {
+      const point = points.read(i);
+      if (Number.isFinite(point.z)) {
+        labels.push([point, point.z]);
+      }
+    }
+  }
+  for (const element of [...scene.bubbles, ...scene.maps, ...scene.clouds]) {
+    if (element.showsValues) {
+      addArrays(labels, element.x, element.y, element.z);
+    }
+  }
+}
+
+// Digits with a separator between each group of three from the right.
+function groupDigits(digits: string, separator: string): string {
+  let grouped = '';
+  for (let i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 === 0) {
+      grouped += separator;
+    }
+    grouped += digits.charAt(i);
+  }
+  return grouped;
+}
+
+// Decimals without their trailing zeros.
+function trimZeros(fraction: string): string {
+  let end = fraction.length;
+  while (end > 0 && fraction.charAt(end - 1) === '0') {
+    end--;
+  }
+  return fraction.slice(0, end);
 }

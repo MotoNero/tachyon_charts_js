@@ -301,6 +301,26 @@ export class SweepSeries extends ChartSeries {
   // extreme nearer to where the line comes from goes first; always low before high would draw a saw tooth on falling
   // edges. Both extremes spread over the width of the column, the first at its left and the second at its right
   // edge: a steady edge then becomes one slanted line instead of a staircase.
+  // One column: a point where both extremes are equal, else the first at its left and the second at its right edge.
+  private pushColumn(
+    frame: SeriesFrame,
+    column: number,
+    columns: number,
+    x: number,
+    first: number,
+    second: number,
+  ): void {
+    if (second === first) {
+      this.points.push(x, first);
+      return;
+    }
+    const window = this.data.window;
+    const half = f(
+      f(frame.x.toPixel(((column + 1) * window) / columns) - frame.x.toPixel((column * window) / columns)) / 2,
+    );
+    this.points.push(f(x - half), first, f(x + half), second);
+  }
+
   private build(frame: SeriesFrame): void {
     this.points.length = 0;
     const columns = Math.min(Math.max(Math.trunc(frame.bounds.width), 2), mostColumns);
@@ -329,14 +349,7 @@ export class SweepSeries extends ChartSeries {
       const highFirst = isOpen && Math.abs(f(last - high)) < Math.abs(f(last - low));
       const first = highFirst ? high : low;
       const second = highFirst ? low : high;
-      if (second === first) {
-        this.points.push(x, first);
-      } else {
-        const half = f(
-          f(frame.x.toPixel(((column + 1) * window) / columns) - frame.x.toPixel((column * window) / columns)) / 2,
-        );
-        this.points.push(f(x - half), first, f(x + half), second);
-      }
+      this.pushColumn(frame, column, columns, x, first, second);
       last = second;
       isOpen = true;
     }

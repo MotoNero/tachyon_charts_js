@@ -64,7 +64,7 @@ export class SelectionArea {
     }
     // Crossing number: an odd count of edges right of the position means inside.
     let inside = false;
-    let previous = outline[outline.length - 1] as { readonly x: number; readonly y: number };
+    let previous = outline.at(-1) as { readonly x: number; readonly y: number };
     for (const current of outline) {
       if (
         current.y > y !== previous.y > y &&

@@ -351,12 +351,7 @@ async function show(ticket: number): Promise<void> {
       );
     }
   } catch (error: unknown) {
-    problemView.textContent =
-      error instanceof ChartSpecProblem
-        ? error.problems.join(' ')
-        : error instanceof Error
-          ? error.message
-          : String(error);
+    problemView.textContent = problemText(error);
   }
 }
 
@@ -447,3 +442,11 @@ templates = pages.map(({ name, id, text }) => {
 });
 showTemplates();
 openFromHash();
+
+// What went wrong, in words: the problems of a description, or the message of an error.
+function problemText(error: unknown): string {
+  if (error instanceof ChartSpecProblem) {
+    return error.problems.join(' ');
+  }
+  return error instanceof Error ? error.message : String(error);
+}

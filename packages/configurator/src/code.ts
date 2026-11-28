@@ -5,6 +5,14 @@ import type { Rgba8 } from '@tachyon-charts/core';
 /** The language of the code. */
 export type CodeLanguage = 'typescript' | 'javascript';
 
+// The order of sort() without a comparison, said out loud: by UTF-16 code units, so that capitals come first.
+function byCodeUnits(a: string, b: string): number {
+  if (a < b) {
+    return -1;
+  }
+  return a > b ? 1 : 0;
+}
+
 /** Collects what a piece of code needs and writes values as code. */
 export class CodeWriter {
   private readonly imports = new Map<string, Set<string>>();
@@ -90,10 +98,10 @@ export class CodeWriter {
 
   /** The imports of the code. */
   importLines(): string[] {
-    const sources = [...new Set([...this.imports.keys(), ...this.typeImports.keys()])].sort();
+    const sources = [...new Set([...this.imports.keys(), ...this.typeImports.keys()])].sort(byCodeUnits);
     return sources.map((source) => {
-      const names = [...(this.imports.get(source) ?? [])].sort();
-      const types = [...(this.typeImports.get(source) ?? [])].filter((name) => !names.includes(name)).sort();
+      const names = [...(this.imports.get(source) ?? [])].sort(byCodeUnits);
+      const types = [...(this.typeImports.get(source) ?? [])].filter((name) => !names.includes(name)).sort(byCodeUnits);
       const all = [...names, ...types.map((name) => `type ${name}`)];
       return `import { ${all.join(', ')} } from '${source}';`;
     });
@@ -112,7 +120,11 @@ export class CodeWriter {
 
 /** A text as code. */
 export function str(text: string): string {
-  return `'${text.replace(/\\/gu, '\\\\').replace(/'/gu, "\\'").replace(/\n/gu, '\\n')}'`;
+  const escaped = text
+    .replaceAll('\\', String.raw`\\`)
+    .replaceAll("'", String.raw`\'`)
+    .replaceAll('\n', String.raw`\n`);
+  return `'${escaped}'`;
 }
 
 /** A number as code, written the shortest way that reads back exactly. */
@@ -142,4 +154,14 @@ export function identifier(text: string): string {
     .map((word, i) => (i === 0 ? word.charAt(0).toLowerCase() : word.charAt(0).toUpperCase()) + word.slice(1))
     .join('');
   return /^[A-Za-z_]/u.test(name) ? name : `data${name}`;
+}
+
+/** Lines, each with the given indent in front. */
+export function indentLines(lines: readonly string[], indent: string): string {
+  return lines.map((line) => indent + line).join('\n');
+}
+
+/** A part of code with its lead, such as `, 4`, when there is a part; nothing when there is none. */
+export function optionalPart(lead: string, part: string | undefined): string {
+  return part === undefined || part.length === 0 ? '' : lead + part;
 }

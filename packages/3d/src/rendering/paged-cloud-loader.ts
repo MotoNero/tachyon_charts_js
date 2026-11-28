@@ -151,7 +151,7 @@ export class PagedCloudLoader {
   // Keeps the pages that want the most points, largest first; only as many as a portion loads.
   private want(count: number, page: number): void {
     const wanted = this.wanted;
-    if (wanted.length === pagesPerPortion && (wanted[wanted.length - 1] as [number, number])[0] >= count) {
+    if (wanted.length === pagesPerPortion && (wanted.at(-1) as [number, number])[0] >= count) {
       return;
     }
     let at = wanted.length;
@@ -245,7 +245,6 @@ export class PagedCloudLoader {
   }
 
   private async startPortion(): Promise<void> {
-    const pages = this.pages;
     const buffer = this.buffer;
     if (!buffer) {
       return;
@@ -253,67 +252,86 @@ export class PagedCloudLoader {
     this.isBusy = true;
     const generation = this.generation;
     try {
-      if (!this.hasSamples) {
-        const count = pages.pageCount;
-        const block = new ArrayBuffer(count * sampleSize * cloudStride);
-        const floats = new Float32Array(block);
-        const bytes = new Uint8Array(block);
-        for (let page = 0; page < count; page++) {
-          const points = await pages.points(page, sampleSize);
-          if (generation !== this.generation) {
-            return;
-          }
-          this.convert(points, floats, bytes, page * sampleSize);
-          if (page % 256 === 255) {
-            this.cloud.report(0.9 + (0.1 * page) / count);
-          }
-        }
-        buffer.write(0, block);
-        this.hasSamples = true;
-        this.cloud.setReady(true);
-        this.cloud.report(1);
-        return;
-      }
-      // The pages the last frames wanted most, each into a free slot or the one longest unused.
-      const chosen: [number, number][] = [];
-      for (const [, page] of this.wanted) {
-        if (chosen.length >= pagesPerPortion) {
-          break;
-        }
-        if (this.isWanted[page] === 1 || (this.slotOf[page] as number) >= 0) {
-          continue;
-        }
-        const slot = this.freeSlot();
-        if (slot < 0) {
-          break;
-        }
-        const old = this.pageInSlot[slot] as number;
-        if (old >= 0) {
-          this.slotOf[old] = -1;
-          this.loadedPages--;
-        }
-        this.pageInSlot[slot] = page;
-        this.slotUsed[slot] = this.frame;
-        this.isWanted[page] = 1;
-        chosen.push([page, slot]);
-      }
-      this.wanted = [];
-      const sampleTotal = pages.pageCount * sampleSize;
-      for (const [page, slot] of chosen) {
-        const points = await pages.points(page, pageSize);
-        this.isWanted[page] = 0;
-        if (generation !== this.generation) {
-          return;
-        }
-        const block = new ArrayBuffer((points.length / 3) * cloudStride);
-        this.convert(points, new Float32Array(block), new Uint8Array(block), 0);
-        buffer.write(sampleTotal + slot * pageSize, block);
-        this.slotOf[page] = slot;
-        this.loadedPages++;
+      if (this.hasSamples) {
+        await this.loadPages(buffer, this.choosePages(), generation);
+      } else {
+        await this.loadSamples(buffer, generation);
       }
     } finally {
       this.isBusy = false;
       this.cloud.touch();
+    }
+  }
+
+  // A sample of every page first, so that the whole cloud shows at once.
+  private async loadSamples(buffer: NonNullable<typeof this.buffer>, generation: number): Promise<void> {
+    const pages = this.pages;
+    const count = pages.pageCount;
+    const block = new ArrayBuffer(count * sampleSize * cloudStride);
+    const floats = new Float32Array(block);
+    const bytes = new Uint8Array(block);
+    for (let page = 0; page < count; page++) {
+      const points = await pages.points(page, sampleSize);
+      if (generation !== this.generation) {
+        return;
+      }
+      this.convert(points, floats, bytes, page * sampleSize);
+      if (page % 256 === 255) {
+        this.cloud.report(0.9 + (0.1 * page) / count);
+      }
+    }
+    buffer.write(0, block);
+    this.hasSamples = true;
+    this.cloud.setReady(true);
+    this.cloud.report(1);
+  }
+
+  // The pages the last frames wanted most, each into a free slot or the one longest unused.
+  private choosePages(): [number, number][] {
+    const chosen: [number, number][] = [];
+    for (const [, page] of this.wanted) {
+      if (chosen.length >= pagesPerPortion) {
+        break;
+      }
+      if (this.isWanted[page] === 1 || (this.slotOf[page] as number) >= 0) {
+        continue;
+      }
+      const slot = this.freeSlot();
+      if (slot < 0) {
+        break;
+      }
+      const old = this.pageInSlot[slot] as number;
+      if (old >= 0) {
+        this.slotOf[old] = -1;
+        this.loadedPages--;
+      }
+      this.pageInSlot[slot] = page;
+      this.slotUsed[slot] = this.frame;
+      this.isWanted[page] = 1;
+      chosen.push([page, slot]);
+    }
+    this.wanted = [];
+    return chosen;
+  }
+
+  // The chosen pages whole into their slots behind the samples.
+  private async loadPages(
+    buffer: NonNullable<typeof this.buffer>,
+    chosen: readonly [number, number][],
+    generation: number,
+  ): Promise<void> {
+    const sampleTotal = this.pages.pageCount * sampleSize;
+    for (const [page, slot] of chosen) {
+      const points = await this.pages.points(page, pageSize);
+      this.isWanted[page] = 0;
+      if (generation !== this.generation) {
+        return;
+      }
+      const block = new ArrayBuffer((points.length / 3) * cloudStride);
+      this.convert(points, new Float32Array(block), new Uint8Array(block), 0);
+      buffer.write(sampleTotal + slot * pageSize, block);
+      this.slotOf[page] = slot;
+      this.loadedPages++;
     }
   }
 

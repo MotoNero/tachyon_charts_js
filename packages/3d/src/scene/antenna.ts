@@ -148,7 +148,7 @@ export class AntennaPattern3D {
     let columns = azimuths.length;
     let isRound = false;
     if (azimuths.length >= 2) {
-      const span = (azimuths[azimuths.length - 1] as number) - (azimuths[0] as number);
+      const span = (azimuths.at(-1) as number) - (azimuths[0] as number);
       isRound = span + span / (azimuths.length - 1) >= fullCircle - tolerance;
       columns -= span >= fullCircle - tolerance ? 1 : 0;
     }
@@ -236,8 +236,7 @@ export class AntennaPattern3D {
       return new Mesh3D([], [], { material: this.material });
     }
     const first = this.isRound && (elevations[0] as number) <= -pole + tolerance ? 1 : 0;
-    const last =
-      elevations.length - (this.isRound && (elevations[elevations.length - 1] as number) >= pole - tolerance ? 2 : 1);
+    const last = elevations.length - (this.isRound && (elevations.at(-1) as number) >= pole - tolerance ? 2 : 1);
     const rows = last - first + 1;
     const vertices: Vertex3D[] = [];
     const indices: number[] = [];
@@ -342,7 +341,13 @@ export class AntennaPattern3D {
       }
     }
     if (bestRow < 0) {
-      return { azimuth: NaN, elevation: NaN, gain: NaN, azimuthWidth: NaN, elevationWidth: NaN };
+      return {
+        azimuth: Number.NaN,
+        elevation: Number.NaN,
+        gain: Number.NaN,
+        azimuthWidth: Number.NaN,
+        elevationWidth: Number.NaN,
+      };
     }
     const across = (this.gains[bestRow] as readonly number[]).slice(0, this.columns);
     const along = this.elevations.map((_, row) => this.gain(row, bestColumn));

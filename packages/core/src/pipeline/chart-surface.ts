@@ -567,21 +567,7 @@ export class ChartSurface {
       fill(frame, this.gridRects, style.majorGridColor);
       fill(frame, this.borderRects, style.borderColor);
       // Series pass.
-      let points = 0;
-      for (let i = 0; i < series.length; i++) {
-        const item = series[i] as ChartSeries;
-        if (item.isVisible) {
-          const seriesFrame = this.frames[i] as SeriesFrame;
-          if (seriesFrame.quarterTurn !== undefined) {
-            frame.setQuarterTurn(seriesFrame.quarterTurn);
-          }
-          item.draw(frame, seriesFrame);
-          if (seriesFrame.quarterTurn !== undefined) {
-            frame.setQuarterTurn(undefined);
-          }
-          points += item.drawnPointCount;
-        }
-      }
+      const points = this.drawSeries(frame);
       // Overlay pass: tick marks, the preview of a zoom, the overlays and all text.
       fill(frame, this.tickRects, this.tickColor);
       for (const bar of this.colorBars) {
@@ -613,6 +599,27 @@ export class ChartSurface {
     } finally {
       frame.dispose();
     }
+  }
+
+  // The visible series in their frames, a turned one turned; the points they drew.
+  private drawSeries(frame: CommandList): number {
+    const series = this.seriesList;
+    let points = 0;
+    for (let i = 0; i < series.length; i++) {
+      const item = series[i] as ChartSeries;
+      if (item.isVisible) {
+        const seriesFrame = this.frames[i] as SeriesFrame;
+        if (seriesFrame.quarterTurn !== undefined) {
+          frame.setQuarterTurn(seriesFrame.quarterTurn);
+        }
+        item.draw(frame, seriesFrame);
+        if (seriesFrame.quarterTurn !== undefined) {
+          frame.setQuarterTurn(undefined);
+        }
+        points += item.drawnPointCount;
+      }
+    }
+    return points;
   }
 
   private drawZoomRectangle(frame: CommandList, scale: number): void {

@@ -383,39 +383,7 @@ export class Renderer3D {
     this.ensureSize(size);
     this.writeLines(lines);
     this.gpu.queue.writeBuffer(this.lineUniforms, 0, matrix.buffer, matrix.byteOffset, lineUniformSize);
-    for (const surface of this.surfaces.values()) {
-      surface.writeUniforms(matrix, eye, planes, this.cuts);
-    }
-    for (const trace of [...this.traces.values(), ...this.spots.values()]) {
-      trace.writeUniforms(matrix, size.width, size.height, this.cuts);
-    }
-    for (const cloud of this.clouds.values()) {
-      cloud.writeUniforms(matrix, size.width, size.height, this.cuts);
-    }
-    let hasMarch = false;
-    for (const volume of this.volumes.values()) {
-      volume.writeUniforms(matrix, this.cuts);
-      hasMarch ||= volume.marches;
-    }
-    for (const bars of this.bars.values()) {
-      bars.writeUniforms(matrix, eye, this.cuts);
-    }
-    const anyTransparent = (buffers: Iterable<{ readonly isTransparent: boolean }>): boolean => {
-      for (const buffer of buffers) {
-        if (buffer.isTransparent) {
-          return true;
-        }
-      }
-      return false;
-    };
-    for (const bubbles of this.bubbles.values()) {
-      bubbles.writeUniforms(matrix, eye, this.cuts, size.width, size.height);
-    }
-    let hasTransparency = anyTransparent(this.bars.values()) || anyTransparent(this.surfaces.values());
-    for (const mesh of this.meshes.values()) {
-      mesh.writeUniforms(matrix, eye, this.cuts);
-      hasTransparency ||= mesh.isTransparent;
-    }
+    const { hasMarch, hasTransparency } = this.writeUniforms(size, matrix, eye, planes);
     const encoder = this.gpu.createCommandEncoder({ label: 'scene 3D' });
     const pass = encoder.beginRenderPass({
       colorAttachments: [
@@ -441,6 +409,69 @@ export class Renderer3D {
       pass.setVertexBuffer(0, this.lines, 0, lines.count * lineVertexSize);
       pass.draw(lines.count);
     }
+    this.drawOpaque(pass, eye);
+    this.drawSurfaces(pass);
+    // The lines over everything, after all that is opaque.
+    pass.setPipeline(this.tracePipelines.onTop);
+    for (const trace of this.traces.values()) {
+      if (trace.isOnTop) {
+        trace.draw(pass);
+      }
+    }
+    pass.end();
+    if (hasTransparency) {
+      this.encodeTransparent(encoder, eye[1]);
+    }
+    if (hasMarch) {
+      this.encodeMarch(encoder);
+    }
+    // The picture reaches a texture of the chart's device, which the chart draws like any image.
+    const shown = this.shown as GpuTexture & { texture: GPUTexture };
+    encoder.copyTextureToTexture(
+      { texture: this.resolved as GPUTexture },
+      { texture: shown.texture },
+      { width: size.width, height: size.height },
+    );
+    this.gpu.queue.submit([encoder.finish()]);
+  }
+
+  // The uniforms of every element for this frame; whether any is see-through or looks through a volume.
+  private writeUniforms(
+    size: PixelSize,
+    matrix: Float32Array,
+    eye: readonly [number, number, number],
+    planes: readonly number[],
+  ): { hasMarch: boolean; hasTransparency: boolean } {
+    for (const surface of this.surfaces.values()) {
+      surface.writeUniforms(matrix, eye, planes, this.cuts);
+    }
+    for (const trace of [...this.traces.values(), ...this.spots.values()]) {
+      trace.writeUniforms(matrix, size.width, size.height, this.cuts);
+    }
+    for (const cloud of this.clouds.values()) {
+      cloud.writeUniforms(matrix, size.width, size.height, this.cuts);
+    }
+    let hasMarch = false;
+    for (const volume of this.volumes.values()) {
+      volume.writeUniforms(matrix, this.cuts);
+      hasMarch ||= volume.marches;
+    }
+    for (const bars of this.bars.values()) {
+      bars.writeUniforms(matrix, eye, this.cuts);
+    }
+    for (const bubbles of this.bubbles.values()) {
+      bubbles.writeUniforms(matrix, eye, this.cuts, size.width, size.height);
+    }
+    let hasTransparency = anyTransparent(this.bars.values()) || anyTransparent(this.surfaces.values());
+    for (const mesh of this.meshes.values()) {
+      mesh.writeUniforms(matrix, eye, this.cuts);
+      hasTransparency ||= mesh.isTransparent;
+    }
+    return { hasMarch: hasMarch && this.volumePipelines !== undefined, hasTransparency };
+  }
+
+  // The opaque elements: meshes, lines below, points, clouds, slices of volumes, bars and bubbles.
+  private drawOpaque(pass: GPURenderPassEncoder, eye: readonly [number, number, number]): void {
     pass.setPipeline(this.meshPipelines.opaque);
     for (const mesh of this.meshes.values()) {
       if (!mesh.isTransparent) {
@@ -462,6 +493,11 @@ export class Renderer3D {
     for (const cloud of this.clouds.values()) {
       cloud.draw(pass);
     }
+    this.drawSolids(pass, eye);
+  }
+
+  // The slices of volumes, opaque bars and bubbles.
+  private drawSolids(pass: GPURenderPassEncoder, eye: readonly [number, number, number]): void {
     if (this.volumePipelines && this.volumes.size > 0) {
       pass.setPipeline(this.volumePipelines.slices);
       for (const volume of this.volumes.values()) {
@@ -480,6 +516,10 @@ export class Renderer3D {
         bubbles.draw(pass);
       }
     }
+  }
+
+  // Opaque surfaces, surfaces as lines over their own depth, and the projections of surfaces on the walls.
+  private drawSurfaces(pass: GPURenderPassEncoder): void {
     for (const surface of this.surfaces.values()) {
       if (surface.isLines) {
         pass.setPipeline(this.surfacePipelines.depth);
@@ -495,37 +535,23 @@ export class Renderer3D {
     for (const surface of this.surfaces.values()) {
       surface.drawProjection(pass);
     }
-    // The lines over everything, after all that is opaque.
-    pass.setPipeline(this.tracePipelines.onTop);
-    for (const trace of this.traces.values()) {
-      if (trace.isOnTop) {
-        trace.draw(pass);
-      }
+  }
+
+  // The rays look through the volume up to the depth of the scene and lay over the picture.
+  private encodeMarch(encoder: GPUCommandEncoder): void {
+    const pipelines = this.volumePipelines;
+    if (!pipelines) {
+      return;
     }
-    pass.end();
-    if (hasTransparency) {
-      this.encodeTransparent(encoder, eye[1]);
+    const march = encoder.beginRenderPass({
+      colorAttachments: [{ view: (this.resolved as GPUTexture).createView(), loadOp: 'load', storeOp: 'store' }],
+    });
+    march.setPipeline(pipelines.march);
+    const depth = this.depthView();
+    for (const volume of this.volumes.values()) {
+      volume.drawMarch(march, depth);
     }
-    if (hasMarch && this.volumePipelines) {
-      // The rays look through the volume up to the depth of the scene and lay over the picture.
-      const march = encoder.beginRenderPass({
-        colorAttachments: [{ view: (this.resolved as GPUTexture).createView(), loadOp: 'load', storeOp: 'store' }],
-      });
-      march.setPipeline(this.volumePipelines.march);
-      const depth = this.depthView();
-      for (const volume of this.volumes.values()) {
-        volume.drawMarch(march, depth);
-      }
-      march.end();
-    }
-    // The picture reaches a texture of the chart's device, which the chart draws like any image.
-    const shown = this.shown as GpuTexture & { texture: GPUTexture };
-    encoder.copyTextureToTexture(
-      { texture: this.resolved as GPUTexture },
-      { texture: shown.texture },
-      { width: size.width, height: size.height },
-    );
-    this.gpu.queue.submit([encoder.finish()]);
+    march.end();
   }
 
   /** Lets go of all GPU resources. */
@@ -709,4 +735,14 @@ export class Renderer3D {
     this.resolved = undefined;
     this.shown = undefined;
   }
+}
+
+// Whether any of the buffers is see-through.
+function anyTransparent(buffers: Iterable<{ readonly isTransparent: boolean }>): boolean {
+  for (const buffer of buffers) {
+    if (buffer.isTransparent) {
+      return true;
+    }
+  }
+  return false;
 }

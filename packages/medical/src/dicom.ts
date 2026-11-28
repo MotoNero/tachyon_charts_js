@@ -279,7 +279,7 @@ function readText(cursor: Cursor, length: number, maximum: number): string {
   if (length === undefinedLength || length > maximum) {
     throw new DicomReadError('A required image tag has an invalid length.');
   }
-  return ascii.decode(cursor.take(length)).replace(/[\0 ]+$/u, '');
+  return trimEndOf(ascii.decode(cursor.take(length)), '\0 ');
 }
 
 function readDecimals(cursor: Cursor, length: number, count: number, name: string): number[] {
@@ -289,7 +289,7 @@ function readDecimals(cursor: Cursor, length: number, count: number, name: strin
   }
   return parts.slice(0, count).map((part) => {
     const text = part.trim();
-    const value = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/u.test(text) ? Number(text) : Number.NaN;
+    const value = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(text) ? Number(text) : Number.NaN;
     if (!Number.isFinite(value)) {
       throw new DicomReadError(`The ${name} is invalid.`);
     }
@@ -399,17 +399,17 @@ function convert(raw: Uint8Array, count: number, syntax: DicomTransferSyntax, me
   if (fullUnsigned) {
     return { kind: 'word', values: words, slope: 1, intercept: 0 };
   }
-  const mask = metadata.bitsStored === 16 ? 0xffff : (1 << metadata.bitsStored) - 1;
-  const sign = 1 << (metadata.bitsStored - 1);
-  const full = 1 << metadata.bitsStored;
-  const isSigned = metadata.isSigned;
+  const layout: BitLayout = {
+    shift,
+    mask: metadata.bitsStored === 16 ? 0xffff : (1 << metadata.bitsStored) - 1,
+    sign: 1 << (metadata.bitsStored - 1),
+    full: 1 << metadata.bitsStored,
+    isSigned: metadata.isSigned,
+  };
   // 16-bit images keep two bytes per value with the scale beside them; signed values move up by 32768.
   if (metadata.bitsAllocated === 16) {
-    const lift = isSigned ? 32768 : 0;
-    for (let i = 0; i < count; i++) {
-      const bits = ((words[i] as number) >>> shift) & mask;
-      words[i] = (isSigned && (bits & sign) !== 0 ? bits - full : bits) + lift;
-    }
+    const lift = metadata.isSigned ? 32768 : 0;
+    liftWords(words, count, layout, lift);
     return {
       kind: 'word',
       values: words,
@@ -417,13 +417,38 @@ function convert(raw: Uint8Array, count: number, syntax: DicomTransferSyntax, me
       intercept: metadata.rescaleIntercept - lift * metadata.rescaleSlope,
     };
   }
+  return { kind: 'float', values: scaledValues(raw, count, layout, metadata) };
+}
+
+// Where the bits of a value lie in its word and whether the highest of them is the sign.
+interface BitLayout {
+  readonly shift: number;
+  readonly mask: number;
+  readonly sign: number;
+  readonly full: number;
+  readonly isSigned: boolean;
+}
+
+// The value of the stored bits, negative where they carry a sign.
+function storedValue(word: number, layout: BitLayout): number {
+  const bits = (word >>> layout.shift) & layout.mask;
+  return layout.isSigned && (bits & layout.sign) !== 0 ? bits - layout.full : bits;
+}
+
+// The words in place as values lifted into the unsigned range.
+function liftWords(words: Uint16Array, count: number, layout: BitLayout, lift: number): void {
+  for (let i = 0; i < count; i++) {
+    words[i] = storedValue(words[i] as number, layout) + lift;
+  }
+}
+
+// Values of one byte each, scaled by the slope and intercept of the image.
+function scaledValues(raw: Uint8Array, count: number, layout: BitLayout, metadata: Metadata): Float32Array {
   const values = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    const bits = ((raw[i] as number) >>> shift) & mask;
-    values[i] =
-      (isSigned && (bits & sign) !== 0 ? bits - full : bits) * metadata.rescaleSlope + metadata.rescaleIntercept;
+    values[i] = storedValue(raw[i] as number, layout) * metadata.rescaleSlope + metadata.rescaleIntercept;
   }
-  return { kind: 'float', values };
+  return values;
 }
 
 // The words of 16-bit values, copied whole in the byte order of the machine and turned only where it differs.
@@ -443,19 +468,163 @@ function readWords(raw: Uint8Array, count: number, little: boolean): Uint16Array
 
 const machineLittle = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
 
-function readImage(bytes: Uint8Array): MedicalImage {
-  const cursor = new Cursor(bytes);
-  if (bytes.length < 132 || ascii.decode(bytes.subarray(128, 132)) !== 'DICM') {
-    throw new DicomReadError('The DICOM Part 10 marker is missing.');
-  }
-  cursor.at = 132;
+type ElementReader = (cursor: Cursor, header: Header, syntax: DicomTransferSyntax, metadata: Metadata) => void;
+
+// The readers of the elements an image needs, by their tag; all others are skipped.
+const elementReaders = new Map<number, ElementReader>([
+  [
+    tags.modality,
+    (cursor, header, _syntax, metadata) => {
+      metadata.modality = readText(cursor, header.length, 64);
+    },
+  ],
+  [
+    tags.sliceThickness,
+    (cursor, header, _syntax, metadata) => {
+      metadata.sliceThickness = readPositive(cursor, header.length, 'slice thickness');
+    },
+  ],
+  [
+    tags.spacingBetweenSlices,
+    (cursor, header, _syntax, metadata) => {
+      metadata.spacingBetweenSlices = Math.abs(readDecimal(cursor, header.length, 'slice spacing'));
+    },
+  ],
+  [
+    tags.seriesInstanceUid,
+    (cursor, header, _syntax, metadata) => {
+      metadata.seriesInstanceUid = readText(cursor, header.length, 128);
+    },
+  ],
+  [
+    tags.imagePosition,
+    (cursor, header, _syntax, metadata) => {
+      const v = readDecimals(cursor, header.length, 3, 'image position');
+      metadata.position = new Point3D(v[0] as number, v[1] as number, v[2] as number);
+    },
+  ],
+  [
+    tags.imageOrientation,
+    (cursor, header, _syntax, metadata) => {
+      metadata.orientation = readOrientation(cursor, header.length);
+    },
+  ],
+  [
+    tags.samplesPerPixel,
+    (cursor, header, syntax, metadata) => {
+      metadata.samplesPerPixel = readShort(cursor, header, syntax);
+    },
+  ],
+  [
+    tags.photometric,
+    (cursor, header, _syntax, metadata) => {
+      const text = readText(cursor, header.length, 32);
+      if (text !== 'MONOCHROME1' && text !== 'MONOCHROME2') {
+        throw new DicomReadError('Only monochrome images are supported.');
+      }
+      metadata.photometricInterpretation = text === 'MONOCHROME1' ? 'monochrome1' : 'monochrome2';
+    },
+  ],
+  [
+    tags.numberOfFrames,
+    (cursor, header, _syntax, metadata) => {
+      const text = (readText(cursor, header.length, 32).split('\\')[0] ?? '').trim();
+      const value = /^\d+$/u.test(text) ? Number(text) : 0;
+      if (!(value > 0)) {
+        throw new DicomReadError('The frame count is invalid.');
+      }
+      metadata.numberOfFrames = value;
+    },
+  ],
+  [
+    tags.rows,
+    (cursor, header, syntax, metadata) => {
+      metadata.height = readShort(cursor, header, syntax);
+    },
+  ],
+  [
+    tags.columns,
+    (cursor, header, syntax, metadata) => {
+      metadata.width = readShort(cursor, header, syntax);
+    },
+  ],
+  [
+    tags.pixelSpacing,
+    (cursor, header, _syntax, metadata) => {
+      const v = readDecimals(cursor, header.length, 2, 'pixel spacing');
+      if (!((v[0] as number) > 0 && (v[1] as number) > 0)) {
+        throw new DicomReadError('The pixel spacing must be positive.');
+      }
+      metadata.spacing = { row: v[0] as number, column: v[1] as number };
+    },
+  ],
+  [
+    tags.windowCenter,
+    (cursor, header, _syntax, metadata) => {
+      metadata.windowCenter = readDecimal(cursor, header.length, 'window centre');
+    },
+  ],
+  [
+    tags.windowWidth,
+    (cursor, header, _syntax, metadata) => {
+      metadata.windowWidth = readPositive(cursor, header.length, 'window width');
+    },
+  ],
+  [
+    tags.rescaleIntercept,
+    (cursor, header, _syntax, metadata) => {
+      metadata.rescaleIntercept = readDecimal(cursor, header.length, 'rescale intercept');
+    },
+  ],
+  [
+    tags.rescaleSlope,
+    (cursor, header, _syntax, metadata) => {
+      const value = readDecimal(cursor, header.length, 'rescale slope');
+      if (value === 0) {
+        throw new DicomReadError('The rescale slope must not be zero.');
+      }
+      metadata.rescaleSlope = value;
+    },
+  ],
+  [
+    tags.bitsAllocated,
+    (cursor, header, syntax, metadata) => {
+      metadata.bitsAllocated = readShort(cursor, header, syntax);
+    },
+  ],
+  [
+    tags.bitsStored,
+    (cursor, header, syntax, metadata) => {
+      metadata.bitsStored = readShort(cursor, header, syntax);
+    },
+  ],
+  [
+    tags.highBit,
+    (cursor, header, syntax, metadata) => {
+      metadata.highBit = readShort(cursor, header, syntax);
+    },
+  ],
+  [
+    tags.pixelRepresentation,
+    (cursor, header, syntax, metadata) => {
+      const value = readShort(cursor, header, syntax);
+      if (value !== 0 && value !== 1) {
+        throw new DicomReadError('The pixel representation must be unsigned or signed.');
+      }
+      metadata.isSigned = value === 1;
+    },
+  ],
+]);
+
+// The transfer syntax from the file meta information, the elements of group 0002 after the marker.
+function readTransferUid(cursor: Cursor): string | undefined {
   let transferUid: string | undefined;
   for (;;) {
     const at = cursor.at;
     const header = readHeader(cursor, 'explicitVrLittleEndian');
     if (header.group !== 0x0002) {
       cursor.at = at;
-      break;
+      return transferUid;
     }
     if (tagOf(header) === tags.transferSyntax) {
       transferUid = readText(cursor, header.length, 128);
@@ -463,7 +632,15 @@ function readImage(bytes: Uint8Array): MedicalImage {
       skipValue(cursor, header, 'explicitVrLittleEndian');
     }
   }
-  const syntax = parseSyntax(transferUid);
+}
+
+function readImage(bytes: Uint8Array): MedicalImage {
+  const cursor = new Cursor(bytes);
+  if (bytes.length < 132 || ascii.decode(bytes.subarray(128, 132)) !== 'DICM') {
+    throw new DicomReadError('The DICOM Part 10 marker is missing.');
+  }
+  cursor.at = 132;
+  const syntax = parseSyntax(readTransferUid(cursor));
   const metadata: Metadata = {
     width: 0,
     height: 0,
@@ -481,100 +658,16 @@ function readImage(bytes: Uint8Array): MedicalImage {
   let pixels: Pixels | undefined;
   while (cursor.left > 0) {
     const header = readHeader(cursor, syntax);
-    switch (tagOf(header)) {
-      case tags.modality:
-        metadata.modality = readText(cursor, header.length, 64);
-        break;
-      case tags.sliceThickness:
-        metadata.sliceThickness = readPositive(cursor, header.length, 'slice thickness');
-        break;
-      case tags.spacingBetweenSlices:
-        metadata.spacingBetweenSlices = Math.abs(readDecimal(cursor, header.length, 'slice spacing'));
-        break;
-      case tags.seriesInstanceUid:
-        metadata.seriesInstanceUid = readText(cursor, header.length, 128);
-        break;
-      case tags.imagePosition: {
-        const v = readDecimals(cursor, header.length, 3, 'image position');
-        metadata.position = new Point3D(v[0] as number, v[1] as number, v[2] as number);
-        break;
-      }
-      case tags.imageOrientation:
-        metadata.orientation = readOrientation(cursor, header.length);
-        break;
-      case tags.samplesPerPixel:
-        metadata.samplesPerPixel = readShort(cursor, header, syntax);
-        break;
-      case tags.photometric: {
-        const text = readText(cursor, header.length, 32);
-        if (text !== 'MONOCHROME1' && text !== 'MONOCHROME2') {
-          throw new DicomReadError('Only monochrome images are supported.');
-        }
-        metadata.photometricInterpretation = text === 'MONOCHROME1' ? 'monochrome1' : 'monochrome2';
-        break;
-      }
-      case tags.numberOfFrames: {
-        const text = (readText(cursor, header.length, 32).split('\\')[0] ?? '').trim();
-        const value = /^\d+$/u.test(text) ? Number(text) : 0;
-        if (!(value > 0)) {
-          throw new DicomReadError('The frame count is invalid.');
-        }
-        metadata.numberOfFrames = value;
-        break;
-      }
-      case tags.rows:
-        metadata.height = readShort(cursor, header, syntax);
-        break;
-      case tags.columns:
-        metadata.width = readShort(cursor, header, syntax);
-        break;
-      case tags.pixelSpacing: {
-        const v = readDecimals(cursor, header.length, 2, 'pixel spacing');
-        if (!((v[0] as number) > 0 && (v[1] as number) > 0)) {
-          throw new DicomReadError('The pixel spacing must be positive.');
-        }
-        metadata.spacing = { row: v[0] as number, column: v[1] as number };
-        break;
-      }
-      case tags.windowCenter:
-        metadata.windowCenter = readDecimal(cursor, header.length, 'window centre');
-        break;
-      case tags.windowWidth:
-        metadata.windowWidth = readPositive(cursor, header.length, 'window width');
-        break;
-      case tags.rescaleIntercept:
-        metadata.rescaleIntercept = readDecimal(cursor, header.length, 'rescale intercept');
-        break;
-      case tags.rescaleSlope: {
-        const value = readDecimal(cursor, header.length, 'rescale slope');
-        if (value === 0) {
-          throw new DicomReadError('The rescale slope must not be zero.');
-        }
-        metadata.rescaleSlope = value;
-        break;
-      }
-      case tags.bitsAllocated:
-        metadata.bitsAllocated = readShort(cursor, header, syntax);
-        break;
-      case tags.bitsStored:
-        metadata.bitsStored = readShort(cursor, header, syntax);
-        break;
-      case tags.highBit:
-        metadata.highBit = readShort(cursor, header, syntax);
-        break;
-      case tags.pixelRepresentation: {
-        const value = readShort(cursor, header, syntax);
-        if (value !== 0 && value !== 1) {
-          throw new DicomReadError('The pixel representation must be unsigned or signed.');
-        }
-        metadata.isSigned = value === 1;
-        break;
-      }
-      case tags.pixelData:
-        pixels = readPixels(cursor, header, syntax, metadata);
-        break;
-      default:
-        skipValue(cursor, header, syntax);
+    const tag = tagOf(header);
+    if (tag === tags.pixelData) {
+      pixels = readPixels(cursor, header, syntax, metadata);
+      continue;
+    }
+    const read = elementReaders.get(tag);
+    if (read) {
+      read(cursor, header, syntax, metadata);
+    } else {
+      skipValue(cursor, header, syntax);
     }
   }
   checkShape(metadata);
@@ -660,8 +753,7 @@ export const DicomSeriesReader = {
     const coordinate = (image: MedicalImage): number => Point3D.dot(image.position as Point3D, normal);
     const slices = [...images].sort((a, b) => coordinate(a) - coordinate(b));
     const coordinates = slices.map(coordinate);
-    const sliceSpacing =
-      ((coordinates[coordinates.length - 1] as number) - (coordinates[0] as number)) / (coordinates.length - 1);
+    const sliceSpacing = ((coordinates.at(-1) as number) - (coordinates[0] as number)) / (coordinates.length - 1);
     if (!(Number.isFinite(sliceSpacing) && sliceSpacing > 0)) {
       throw new DicomReadError('Slice positions must be distinct along the image normal.');
     }
@@ -717,4 +809,13 @@ function stack(slices: readonly MedicalImage[], width: number, height: number): 
     values.set(slice.values(), i * size);
   });
   return new VolumeData(values, width, height, slices.length);
+}
+
+// The text without the given characters at its end, as a pattern anchored at the end would cut them, in one pass.
+function trimEndOf(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text.charAt(end - 1))) {
+    end--;
+  }
+  return text.slice(0, end);
 }
