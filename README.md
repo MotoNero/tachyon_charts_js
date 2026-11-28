@@ -10,12 +10,12 @@
 Fast charts for the browser, drawn on the GPU with WebGPU, with fallbacks to WebGL 2 and Canvas 2D. Made for large
 data: millions of points in real time and files larger than memory.
 
-**Status:** early development. Charts with lines, scatter markers, areas, bands, bars, digital channels and rasters
-draw on WebGPU, with axes, time axes, layout, text, interaction and themes as in the .NET version, in a render worker
-and with data from workers. Column files, rasters and point tiles larger than memory come from the origin private
-file system, files or servers.
-There is no release yet and the API will change. The packages will appear on npm under
-`@tachyon-charts/…`.
+**Status:** before the first release. The chart types, interactions, themes and showroom pages of the .NET version
+draw in the browser: lines, scatter and density, areas, bars, statistics, finance, science charts, instruments such as
+oscilloscope and spectrum analyzer, 3D charts, medical images and maps, in a render worker and with data from workers.
+Column files, rasters and point tiles larger than memory come from the origin private file system, files or servers.
+The configurator describes every page of the .NET showroom. The API may still change until the release; the packages
+will appear on npm under `@tachyon-charts/…`.
 
 ## A first chart
 
@@ -182,6 +182,7 @@ writer.append(xs, ys);
 ## Statistics
 
 ![Three samples as box plots with outliers and as violins](docs/images/box-and-violin.png)
+![A histogram of a skewed sample, the bins after Freedman and Diaconis](docs/images/histogram.png)
 
 Histograms, box plots and violins as in the .NET version. `computeHistogram` bins values with the rules of NumPy
 (a fixed count or width, Sturges, Freedman-Diaconis), and `BarSeries.fromHistogram` draws the bins. `BoxPlotSeries`
@@ -1053,6 +1054,7 @@ builder
 
 ## 3D charts
 
+![The empty axis box of a 3D chart: walls with their grid, numbers and titles along the edges](docs/images/axis-box-3d.png)
 ![A surface of a wave and a hill in Viridis inside a box with grid and labels on three walls](docs/images/surface-3d.png)
 ![The path of a particle of 200,000 points colored from start to end](docs/images/line-3d.png)
 ![Columns over a raster of 16 × 16 cells colored by value](docs/images/bars-3d.png)
@@ -1212,10 +1214,11 @@ A chart described with the fluent API brings its own theme with `.theme(findBuil
 
 ![The showroom: a navigation of all chart types at the left, a sine line in the theme Instrument at the right](docs/images/showroom.png)
 
-`examples/showroom` shows every finished feature on a page of its own: lines, splines, step lines, a million points,
-scatter, areas, bands, bars, logarithmic, category and time axes, axes in the origin, the themes, data from workers,
-many charts, files larger than memory, CSV, recording, digital channels, rasters and scatter density. A theme and the
-language of the axes can be chosen at the top for all pages. Every new feature brings its page.
+`examples/showroom` shows every feature on a page of its own, as the showroom of the .NET version: lines, scatter,
+areas, bars and statistics, axes and themes, data from workers and files larger than memory, rasters and densities,
+interaction, legends, annotations and drawings, finance, science charts, instruments, 3D charts, medical images and
+maps. A theme and the language of the axes can be chosen at the top for all pages; each page exports as PNG, SVG, CSV
+or video and opens in the configurator. The pages of 3D charts and of large files load when they are first opened.
 
 ## Configurator
 
