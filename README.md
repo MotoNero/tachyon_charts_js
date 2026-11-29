@@ -409,7 +409,6 @@ showroom shows every feature on a page of its own. [Showroom and configurator](d
 ```bash
 corepack pnpm install
 corepack pnpm build      # the packages under packages/*/dist and the examples
-corepack pnpm test       # unit tests
 ```
 
 `examples/` holds small starting points besides the showroom: `basic` (a chart without the element),
