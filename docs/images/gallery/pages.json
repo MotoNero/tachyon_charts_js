@@ -1,0 +1,517 @@
+[
+  {
+    "group": "Lines",
+    "id": "line",
+    "title": "Line"
+  },
+  {
+    "group": "Lines",
+    "id": "spline",
+    "title": "Spline"
+  },
+  {
+    "group": "Lines",
+    "id": "step-line",
+    "title": "Step line"
+  },
+  {
+    "group": "Lines",
+    "id": "million-points",
+    "title": "A million points"
+  },
+  {
+    "group": "Lines",
+    "id": "data-from-a-worker",
+    "title": "Data from a worker"
+  },
+  {
+    "group": "Lines",
+    "id": "many-charts",
+    "title": "Many charts"
+  },
+  {
+    "group": "Lines",
+    "id": "line-from-a-large-file",
+    "title": "Line from a large file"
+  },
+  {
+    "group": "Lines",
+    "id": "line-from-a-csv-file",
+    "title": "Line from a CSV file"
+  },
+  {
+    "group": "Lines",
+    "id": "recording",
+    "title": "Recording"
+  },
+  {
+    "group": "Lines",
+    "id": "digital-channels",
+    "title": "Digital channels"
+  },
+  {
+    "group": "Rasters",
+    "id": "raster",
+    "title": "Raster"
+  },
+  {
+    "group": "Rasters",
+    "id": "heatmap",
+    "title": "Heatmap"
+  },
+  {
+    "group": "Rasters",
+    "id": "scatter-density",
+    "title": "Scatter density"
+  },
+  {
+    "group": "Rasters",
+    "id": "spectrogram",
+    "title": "Spectrogram"
+  },
+  {
+    "group": "Rasters",
+    "id": "contour",
+    "title": "Contour"
+  },
+  {
+    "group": "Rasters",
+    "id": "raster-from-a-large-file",
+    "title": "Raster from a large file"
+  },
+  {
+    "group": "Points and areas",
+    "id": "scatter-density-from-a-file",
+    "title": "Scatter density from a file"
+  },
+  {
+    "group": "Points and areas",
+    "id": "scatter",
+    "title": "Scatter"
+  },
+  {
+    "group": "Points and areas",
+    "id": "area",
+    "title": "Area"
+  },
+  {
+    "group": "Points and areas",
+    "id": "stacked-area",
+    "title": "Stacked area"
+  },
+  {
+    "group": "Points and areas",
+    "id": "band",
+    "title": "Band"
+  },
+  {
+    "group": "Bars",
+    "id": "bars",
+    "title": "Bars"
+  },
+  {
+    "group": "Bars",
+    "id": "stacked-bars",
+    "title": "Stacked bars"
+  },
+  {
+    "group": "Bars",
+    "id": "horizontal-bars",
+    "title": "Horizontal bars"
+  },
+  {
+    "group": "Statistics",
+    "id": "histogram",
+    "title": "Histogram"
+  },
+  {
+    "group": "Statistics",
+    "id": "error-bars-and-stems",
+    "title": "Error bars and stems"
+  },
+  {
+    "group": "Statistics",
+    "id": "box-and-violin",
+    "title": "Box and violin"
+  },
+  {
+    "group": "Coordinates",
+    "id": "polar",
+    "title": "Polar"
+  },
+  {
+    "group": "Coordinates",
+    "id": "radar",
+    "title": "Radar"
+  },
+  {
+    "group": "Coordinates",
+    "id": "smith",
+    "title": "Smith"
+  },
+  {
+    "group": "Coordinates",
+    "id": "ternary",
+    "title": "Ternary"
+  },
+  {
+    "group": "Coordinates",
+    "id": "parallel-coordinates",
+    "title": "Parallel coordinates"
+  },
+  {
+    "group": "Business",
+    "id": "pie",
+    "title": "Pie"
+  },
+  {
+    "group": "Business",
+    "id": "donut",
+    "title": "Donut"
+  },
+  {
+    "group": "Business",
+    "id": "gantt",
+    "title": "Gantt"
+  },
+  {
+    "group": "Business",
+    "id": "gantt-test-hall",
+    "title": "Gantt, 100 000 tasks"
+  },
+  {
+    "group": "Business",
+    "id": "polygons",
+    "title": "Polygons"
+  },
+  {
+    "group": "Business",
+    "id": "ten-thousand-polygons",
+    "title": "10 000 polygons"
+  },
+  {
+    "group": "Business",
+    "id": "heatmap-in-an-area",
+    "title": "Heatmap in an area"
+  },
+  {
+    "group": "Business",
+    "id": "candles",
+    "title": "Candles"
+  },
+  {
+    "group": "Business",
+    "id": "drawing-tools",
+    "title": "Drawing tools"
+  },
+  {
+    "group": "Interactive",
+    "id": "live-chart",
+    "title": "Live chart (interactive)"
+  },
+  {
+    "group": "Lines",
+    "id": "last-value",
+    "title": "Last value at the axis"
+  },
+  {
+    "group": "Bars",
+    "id": "value-labels",
+    "title": "Values at points"
+  },
+  {
+    "group": "Interactive",
+    "id": "rollover",
+    "title": "Rollover"
+  },
+  {
+    "group": "3D",
+    "id": "spectrum-waterfall-3d",
+    "title": "Spectrum waterfall"
+  },
+  {
+    "group": "3D",
+    "id": "coupled-3d",
+    "title": "Coupled with 2D"
+  },
+  {
+    "group": "3D",
+    "id": "cut-3d",
+    "title": "Cut as a 2D chart"
+  },
+  {
+    "group": "3D",
+    "id": "cloud-pages-3d",
+    "title": "Cloud from pages, 50 million"
+  },
+  {
+    "group": "3D",
+    "id": "cut-planes-3d",
+    "title": "Cut planes"
+  },
+  {
+    "group": "3D",
+    "id": "model-3d",
+    "title": "Model with measuring points"
+  },
+  {
+    "group": "3D",
+    "id": "planes-and-limits-3d",
+    "title": "Planes and limits"
+  },
+  {
+    "group": "3D",
+    "id": "cloud-3d",
+    "title": "Point cloud"
+  },
+  {
+    "group": "3D",
+    "id": "cloud-10m-3d",
+    "title": "Point cloud, 10 million"
+  },
+  {
+    "group": "3D",
+    "id": "cloud-from-las-3d",
+    "title": "Cloud from a LAS file"
+  },
+  {
+    "group": "3D",
+    "id": "volume-slices-3d",
+    "title": "Volume slices"
+  },
+  {
+    "group": "3D",
+    "id": "volume-maximum-3d",
+    "title": "Maximum projection"
+  },
+  {
+    "group": "3D",
+    "id": "volume-surface-3d",
+    "title": "Surface of equal value"
+  },
+  {
+    "group": "3D",
+    "id": "volume-through-3d",
+    "title": "Through a volume"
+  },
+  {
+    "group": "3D",
+    "id": "volume-nifti-3d",
+    "title": "Volume from a NIfTI file"
+  },
+  {
+    "group": "3D",
+    "id": "map-3d",
+    "title": "Map from measurements"
+  },
+  {
+    "group": "3D",
+    "id": "antenna-3d",
+    "title": "Antenna pattern"
+  },
+  {
+    "group": "3D",
+    "id": "pie-3d",
+    "title": "Pie 3D"
+  },
+  {
+    "group": "3D",
+    "id": "donut-3d",
+    "title": "Donut 3D"
+  },
+  {
+    "group": "3D",
+    "id": "model-1m-triangles",
+    "title": "Model of 1 million triangles"
+  },
+  {
+    "group": "3D",
+    "id": "mesh-3d",
+    "title": "Lit mesh"
+  },
+  {
+    "group": "3D",
+    "id": "see-through-3d",
+    "title": "See-through"
+  },
+  {
+    "group": "3D",
+    "id": "waterfall-3d",
+    "title": "Waterfall, live"
+  },
+  {
+    "group": "3D",
+    "id": "axis-box",
+    "title": "Axis box"
+  },
+  {
+    "group": "3D",
+    "id": "path-200000",
+    "title": "Path of 200,000 points"
+  },
+  {
+    "group": "3D",
+    "id": "scatter-3000",
+    "title": "Scatter of 3,000 points"
+  },
+  {
+    "group": "3D",
+    "id": "height-lines",
+    "title": "Height lines"
+  },
+  {
+    "group": "3D",
+    "id": "columns-3d",
+    "title": "Columns"
+  },
+  {
+    "group": "3D",
+    "id": "bubbles-3d",
+    "title": "Bubbles"
+  },
+  {
+    "group": "3D",
+    "id": "surface-4096",
+    "title": "Surface 4096 × 4096"
+  },
+  {
+    "group": "Maps",
+    "id": "world-map",
+    "title": "World map"
+  },
+  {
+    "group": "Maps",
+    "id": "tile-map",
+    "title": "Tile map"
+  },
+  {
+    "group": "Medical",
+    "id": "medical-files",
+    "title": "Medical files"
+  },
+  {
+    "group": "Medical",
+    "id": "medical-mpr",
+    "title": "Medical MPR"
+  },
+  {
+    "group": "Medical",
+    "id": "medical-analysis",
+    "title": "Medical analysis"
+  },
+  {
+    "group": "Medical",
+    "id": "medical-reformat",
+    "title": "Medical oblique and curved"
+  },
+  {
+    "group": "Medical",
+    "id": "medical-segmentation",
+    "title": "Medical segmentation"
+  },
+  {
+    "group": "Medical",
+    "id": "medical-measurements",
+    "title": "Medical measurements"
+  },
+  {
+    "group": "Medical",
+    "id": "medical-image",
+    "title": "Medical image"
+  },
+  {
+    "group": "Interactive",
+    "id": "linked-charts",
+    "title": "Group (3 charts)"
+  },
+  {
+    "group": "Business",
+    "id": "market-profile",
+    "title": "Market profile"
+  },
+  {
+    "group": "Business",
+    "id": "candles-without-weekends",
+    "title": "Candles without weekends"
+  },
+  {
+    "group": "Legends",
+    "id": "legend",
+    "title": "Legend"
+  },
+  {
+    "group": "Legends",
+    "id": "several-legends",
+    "title": "Several legends"
+  },
+  {
+    "group": "Annotations",
+    "id": "annotations",
+    "title": "Annotations"
+  },
+  {
+    "group": "Instruments",
+    "id": "oscilloscope",
+    "title": "Oscilloscope"
+  },
+  {
+    "group": "Instruments",
+    "id": "spectrum",
+    "title": "Spectrum"
+  },
+  {
+    "group": "Instruments",
+    "id": "network",
+    "title": "Network analyzer"
+  },
+  {
+    "group": "Instruments",
+    "id": "sweep",
+    "title": "Sweep monitor"
+  },
+  {
+    "group": "Instruments",
+    "id": "stepping",
+    "title": "Stepping monitor"
+  },
+  {
+    "group": "Axes",
+    "id": "scale-break",
+    "title": "Scale break"
+  },
+  {
+    "group": "Axes",
+    "id": "logarithmic-axis",
+    "title": "Logarithmic axis"
+  },
+  {
+    "group": "Axes",
+    "id": "categories",
+    "title": "Categories"
+  },
+  {
+    "group": "Axes",
+    "id": "time-axis",
+    "title": "Time axis"
+  },
+  {
+    "group": "Axes",
+    "id": "axes-in-the-origin",
+    "title": "Axes in the origin"
+  },
+  {
+    "group": "Look",
+    "id": "text-fonts",
+    "title": "Fonts"
+  },
+  {
+    "group": "Look",
+    "id": "annotation-symbols",
+    "title": "Symbols at annotations"
+  },
+  {
+    "group": "Look",
+    "id": "themes",
+    "title": "Themes"
+  }
+]
