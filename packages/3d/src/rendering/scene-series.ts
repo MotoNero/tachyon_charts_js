@@ -19,7 +19,7 @@ import { addBoxLines, selectWalls, tickPlaces, toBox } from '../scene/axis-box';
 import { BoxMap, toSizeCode, type Line3D, type Scatter3D } from '../scene/points';
 import { barStride, type Bars3D } from '../scene/bars';
 import type { Bubbles3D } from '../scene/bubbles';
-import { calculateNormals, validIndices, type Mesh3D, type Vertex3D } from '../scene/mesh';
+import { calculateNormals, validIndices, type Mesh3D } from '../scene/mesh';
 import type { AntennaPattern3D } from '../scene/antenna';
 import type { MeasuredMap3D } from '../scene/measured-map';
 import type { PointCloud3D } from '../scene/point-cloud';
@@ -524,34 +524,52 @@ export class Scene3DSeries extends ChartSeries {
   private uploadMesh(mesh: Mesh3D, source: object = mesh): void {
     const renderer = this.renderer as Renderer3D;
     const themeColor =
-      mesh.takesThemeColor && this.palette.length > 0
-        ? this.colorOf(mesh, false, mesh.vertices[0]?.color ?? { r: 0, g: 0, b: 0, a: 255 })
-        : undefined;
+      mesh.takesThemeColor && this.palette.length > 0 ? this.colorOf(mesh, false, firstColor(mesh)) : undefined;
     const key = themeColor ? colorKey(themeColor) : '';
     if (this.meshKeys.get(mesh) === key && renderer.holdsMesh(mesh)) {
       return;
     }
     this.meshKeys.set(mesh, key);
     const scene = this.scene;
-    const positions = mesh.vertices.map(
-      (vertex) =>
-        new Point3D(
-          toBox(scene.xAxis, vertex.position.x),
-          toBox(scene.yAxis, vertex.position.y),
-          toBox(scene.zAxis, vertex.position.z),
-        ),
-    );
+    const count = mesh.count;
+    const source3 = mesh.positions;
+    const positions = new Float64Array(count * 3);
+    const axes = [scene.xAxis, scene.yAxis, scene.zAxis];
+    for (let axis = 0; axis < 3; axis++) {
+      const along = axes[axis] as (typeof axes)[number];
+      const transform = along.createTransform(-1, 2);
+      const sign = along.isHorizontal ? 1 : -1;
+      for (let at = axis; at < positions.length; at += 3) {
+        positions[at] = sign * transform.toPixel(source3[at] as number);
+      }
+    }
     const normals = calculateNormals(positions, mesh.indices);
-    const vertices = new ArrayBuffer(positions.length * meshVertexStride);
+    const vertices = new ArrayBuffer(count * meshVertexStride);
     const floats = new Float32Array(vertices);
     const bytes = new Uint8Array(vertices);
-    positions.forEach((p, i) => {
-      const n = normals[i] as Point3D;
-      const at = (i * meshVertexStride) / 4;
-      floats.set([p.x, p.y, p.z, n.x, n.y, n.z], at);
-      const color = themeColor ?? (mesh.vertices[i] as Vertex3D).color;
-      bytes.set([color.r, color.g, color.b, color.a], (at + 6) * 4);
-    });
+    const colors = mesh.colors;
+    const stride = meshVertexStride / 4;
+    for (let i = 0; i < count; i++) {
+      const at = i * stride;
+      floats[at] = positions[i * 3] as number;
+      floats[at + 1] = positions[i * 3 + 1] as number;
+      floats[at + 2] = positions[i * 3 + 2] as number;
+      floats[at + 3] = normals[i * 3] as number;
+      floats[at + 4] = normals[i * 3 + 1] as number;
+      floats[at + 5] = normals[i * 3 + 2] as number;
+      const byte = (at + 6) * 4;
+      if (themeColor) {
+        bytes[byte] = themeColor.r;
+        bytes[byte + 1] = themeColor.g;
+        bytes[byte + 2] = themeColor.b;
+        bytes[byte + 3] = themeColor.a;
+      } else {
+        bytes[byte] = colors[i * 4] as number;
+        bytes[byte + 1] = colors[i * 4 + 1] as number;
+        bytes[byte + 2] = colors[i * 4 + 2] as number;
+        bytes[byte + 3] = colors[i * 4 + 3] as number;
+      }
+    }
     const indices = validIndices(positions, mesh.indices);
     renderer.uploadMesh(mesh, vertices, indices, fullMaterial(mesh.material));
     this.picker.addMesh(mesh, positions, indices, source);
@@ -808,6 +826,14 @@ function addCross(lines: LineVertices, x: number, y: number, z: number, color: R
   lines.add(x, Math.fround(y + size), z, color);
   lines.add(x, y, Math.fround(z - size), color);
   lines.add(x, y, Math.fround(z + size), color);
+}
+
+// The color of the first corner of a mesh, black for an empty one.
+function firstColor(mesh: Mesh3D): Rgba8 {
+  const c = mesh.colors;
+  return c.length >= 4
+    ? { r: c[0] as number, g: c[1] as number, b: c[2] as number, a: c[3] as number }
+    : { r: 0, g: 0, b: 0, a: 255 };
 }
 
 function colorKey(color: Rgba8): string {

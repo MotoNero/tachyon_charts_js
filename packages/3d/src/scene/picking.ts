@@ -273,7 +273,7 @@ export class MeshTree {
   private bounds = new Float64Array(0);
 
   constructor(
-    private readonly positions: readonly Point3D[],
+    private readonly positions: Float64Array,
     private readonly indices: Uint32Array,
   ) {}
 
@@ -299,19 +299,18 @@ export class MeshTree {
 
   // The middle and the box of a triangle into the arrays.
   private measure(triangle: number): void {
-    const a = this.positions[this.indices[triangle * 3] as number] as Point3D;
-    const b = this.positions[this.indices[triangle * 3 + 1] as number] as Point3D;
-    const c = this.positions[this.indices[triangle * 3 + 2] as number] as Point3D;
-    this.centers[triangle * 3] = (a.x + b.x + c.x) / 3;
-    this.centers[triangle * 3 + 1] = (a.y + b.y + c.y) / 3;
-    this.centers[triangle * 3 + 2] = (a.z + b.z + c.z) / 3;
-    const at = triangle * 6;
-    this.bounds[at] = Math.min(a.x, b.x, c.x);
-    this.bounds[at + 1] = Math.min(a.y, b.y, c.y);
-    this.bounds[at + 2] = Math.min(a.z, b.z, c.z);
-    this.bounds[at + 3] = Math.max(a.x, b.x, c.x);
-    this.bounds[at + 4] = Math.max(a.y, b.y, c.y);
-    this.bounds[at + 5] = Math.max(a.z, b.z, c.z);
+    const p = this.positions;
+    const a = (this.indices[triangle * 3] as number) * 3;
+    const b = (this.indices[triangle * 3 + 1] as number) * 3;
+    const c = (this.indices[triangle * 3 + 2] as number) * 3;
+    for (let axis = 0; axis < 3; axis++) {
+      const pa = p[a + axis] as number;
+      const pb = p[b + axis] as number;
+      const pc = p[c + axis] as number;
+      this.centers[triangle * 3 + axis] = (pa + pb + pc) / 3;
+      this.bounds[triangle * 6 + axis] = Math.min(pa, pb, pc);
+      this.bounds[triangle * 6 + 3 + axis] = Math.max(pa, pb, pc);
+    }
   }
 
   /** The first hit: its distance, triangle and place on it, or undefined. */
@@ -339,12 +338,7 @@ export class MeshTree {
       for (let i = node.first; i < node.first + node.count; i++) {
         const triangle = this.order[i] as number;
         const at = triangle * 3;
-        const hit = hitTriangle(
-          ray,
-          this.positions[this.indices[at] as number] as Point3D,
-          this.positions[this.indices[at + 1] as number] as Point3D,
-          this.positions[this.indices[at + 2] as number] as Point3D,
-        );
+        const hit = hitTriangle(ray, this.corner(at), this.corner(at + 1), this.corner(at + 2));
         if (hit && hit.distance >= near && hit.distance <= limit) {
           limit = hit.distance;
           best = { distance: hit.distance, triangle, u: hit.u, v: hit.v };
@@ -352,6 +346,12 @@ export class MeshTree {
       }
     }
     return best;
+  }
+
+  // The place of the corner at a place in the list of triangles.
+  private corner(at: number): Point3D {
+    const p = (this.indices[at] as number) * 3;
+    return new Point3D(this.positions[p] as number, this.positions[p + 1] as number, this.positions[p + 2] as number);
   }
 
   /** The numbers of the corners of a triangle. */

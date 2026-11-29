@@ -46,6 +46,7 @@ import {
   cloudFromLas,
   createAntenna,
   createKnot,
+  heightsOf,
   landscape,
   landscapeLas,
   measuredMap,
@@ -1108,7 +1109,7 @@ function pages3D(): Page[] {
           await new Promise((resolve) => setTimeout(resolve, 0));
           const model = createKnot();
           knotMesh = model.toValueMesh(
-            model.positions.map((point) => point.z),
+            heightsOf(model),
             Colormap.builtIn('viridis'),
             new DoubleRange(-1.4, 1.4),
             { gloss: 0.4, sharpness: 48 },
@@ -1121,7 +1122,7 @@ function pages3D(): Page[] {
         const mesh =
           knotMesh ??
           model.toValueMesh(
-            model.positions.map((point) => point.z),
+            heightsOf(model),
             Colormap.builtIn('viridis'),
             new DoubleRange(-1.4, 1.4),
             { gloss: 0.4, sharpness: 48 },

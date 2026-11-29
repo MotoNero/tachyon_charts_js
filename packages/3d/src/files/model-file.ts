@@ -4,7 +4,7 @@
 import type { Colormap, DoubleRange, Rgba8 } from '@tachyon-charts/core';
 import type { Chart3DBuilder } from '../chart3d-builder';
 import { Point3D } from '../scene/matrix';
-import { Mesh3D, type ColorScale3D, type Vertex3D } from '../scene/mesh';
+import { Mesh3D, type ColorScale3D } from '../scene/mesh';
 import type { Material3D } from '../scene/surface';
 import { joinCorners, splitCorners, type ModelParts } from './creases';
 
@@ -30,20 +30,88 @@ export interface ModelMeshOptions {
 
 /** The triangles of a model file. */
 export class ModelFileData {
+  /** The coordinates of the points, x, y and z after each other. */
+  readonly coordinates: Float64Array;
+  /** Three numbers of points for each triangle. */
+  readonly triangles: Uint32Array;
+  /** The colors of the points, red, green, blue and alpha after each other, if the file has them. */
+  readonly colorBytes: Uint8Array | undefined;
+  private points: readonly Point3D[] | undefined;
+  private colorList: readonly Rgba8[] | undefined;
+
   /**
-   * @param positions - The points. A corner where faces meet at a sharp edge exists once for each side of the edge,
-   * so the edge stays sharp in the light.
+   * @param positions - The points, as objects or as x, y and z after each other. A corner where faces meet at a sharp
+   * edge exists once for each side of the edge, so the edge stays sharp in the light.
    * @param triangles - Three numbers of points for each triangle.
-   * @param colors - The colors of the points, if the file has them.
+   * @param colors - The colors of the points, if the file has them, as objects or as four bytes per point.
+   * @throws RangeError for coordinates or colors that do not fit the number of points.
    */
   constructor(
-    /** The points. */
-    readonly positions: readonly Point3D[],
-    /** Three numbers of points for each triangle. */
-    readonly triangles: readonly number[],
-    /** The colors of the points, if the file has them. */
-    readonly colors?: readonly Rgba8[],
-  ) {}
+    positions: readonly Point3D[] | Float64Array,
+    triangles: ArrayLike<number>,
+    colors?: readonly Rgba8[] | Uint8Array,
+  ) {
+    if (positions instanceof Float64Array) {
+      if (positions.length % 3 !== 0) {
+        throw new RangeError(`${String(positions.length)} coordinates are no whole number of points.`);
+      }
+      this.coordinates = positions;
+    } else {
+      const coordinates = new Float64Array(positions.length * 3);
+      positions.forEach((point, i) => {
+        coordinates[i * 3] = point.x;
+        coordinates[i * 3 + 1] = point.y;
+        coordinates[i * 3 + 2] = point.z;
+      });
+      this.coordinates = coordinates;
+      this.points = positions;
+    }
+    this.triangles = triangles instanceof Uint32Array ? triangles : Uint32Array.from(triangles);
+    if (colors instanceof Uint8Array) {
+      this.colorBytes = colors;
+    } else if (colors) {
+      const bytes = new Uint8Array(colors.length * 4);
+      colors.forEach((color, i) => {
+        bytes.set([color.r, color.g, color.b, color.a], i * 4);
+      });
+      this.colorBytes = bytes;
+      this.colorList = colors;
+    }
+    if (this.colorBytes && this.colorBytes.length !== this.pointCount * 4) {
+      throw new RangeError(
+        `There are ${String(this.colorBytes.length / 4)} colors for ${String(this.pointCount)} points.`,
+      );
+    }
+  }
+
+  /** The number of points. */
+  get pointCount(): number {
+    return this.coordinates.length / 3;
+  }
+
+  /** The points as objects, made on the first call. */
+  get positions(): readonly Point3D[] {
+    const c = this.coordinates;
+    this.points ??= Array.from(
+      { length: this.pointCount },
+      (_, i) => new Point3D(c[i * 3] as number, c[i * 3 + 1] as number, c[i * 3 + 2] as number),
+    );
+    return this.points;
+  }
+
+  /** The colors of the points as objects, if the file has them, made on the first call. */
+  get colors(): readonly Rgba8[] | undefined {
+    const bytes = this.colorBytes;
+    if (bytes) {
+      this.colorList ??= Array.from({ length: this.pointCount }, (_, i) => ({
+        r: bytes[i * 4] as number,
+        g: bytes[i * 4 + 1] as number,
+        b: bytes[i * 4 + 2] as number,
+        a: bytes[i * 4 + 3] as number,
+      }));
+    }
+    return this.colorList;
+  }
 
   /** The number of triangles. */
   get triangleCount(): number {
@@ -62,16 +130,13 @@ export class ModelFileData {
 
   /** Makes a surface for a 3D chart in one color or the colors of the file. */
   toMesh(options: ModelMeshOptions = {}): Mesh3D {
-    const colors = this.colors;
-    const vertices: Vertex3D[] = this.positions.map((position, i) => ({
-      position,
-      color: options.color ?? colors?.[i] ?? gray,
-    }));
-    return new Mesh3D(vertices, this.triangles, {
+    const fixed = options.color ?? (this.colorBytes ? undefined : gray);
+    const colors = fixed ? filled(this.pointCount, fixed) : (this.colorBytes as Uint8Array);
+    return new Mesh3D({ positions: this.coordinates, colors }, this.triangles, {
       material: options.material ?? {},
       ...(options.colorScale ? { colorScale: options.colorScale } : {}),
       // Without a color and without colors of the file the model takes the color of the theme.
-      takesThemeColor: options.color === undefined && colors === undefined,
+      takesThemeColor: options.color === undefined && this.colorBytes === undefined,
     });
   }
 
@@ -86,23 +151,28 @@ export class ModelFileData {
    * @throws RangeError for another number of values than points.
    */
   toValueMesh(
-    values: readonly number[],
+    values: ArrayLike<number>,
     colormap: Colormap,
     range: DoubleRange,
     material?: Material3D,
     title?: string,
   ): Mesh3D {
-    if (values.length !== this.positions.length) {
-      throw new RangeError(`There are ${String(values.length)} values for ${String(this.positions.length)} points.`);
+    if (values.length !== this.pointCount) {
+      throw new RangeError(`There are ${String(values.length)} values for ${String(this.pointCount)} points.`);
     }
     const span = range.max - range.min;
-    const vertices: Vertex3D[] = this.positions.map((position, i) => {
+    const colors = new Uint8Array(values.length * 4);
+    for (let i = 0; i < values.length; i++) {
       const value = values[i] as number;
       // A single value in the range takes the middle of the colors.
       const place = span > 0 ? (value - range.min) / span : 0.5;
-      return { position, color: Number.isFinite(value) ? colormap.sample(place) : gray };
-    });
-    return new Mesh3D(vertices, this.triangles, {
+      const color = Number.isFinite(value) ? colormap.sample(place) : gray;
+      colors[i * 4] = color.r;
+      colors[i * 4 + 1] = color.g;
+      colors[i * 4 + 2] = color.b;
+      colors[i * 4 + 3] = color.a;
+    }
+    return new Mesh3D({ positions: this.coordinates, colors }, this.triangles, {
       material: material ?? {},
       values,
       colorScale: { colormap, range, ...(title === undefined ? {} : { title }) },
@@ -130,20 +200,36 @@ export class ModelFileData {
   }
 
   private bounds(): [Point3D, Point3D] {
-    if (this.positions.length === 0) {
+    const c = this.coordinates;
+    if (c.length === 0) {
       return [Point3D.zero, Point3D.zero];
     }
     let [lx, ly, lz, hx, hy, hz] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (const p of this.positions) {
-      lx = Math.min(lx, p.x);
-      ly = Math.min(ly, p.y);
-      lz = Math.min(lz, p.z);
-      hx = Math.max(hx, p.x);
-      hy = Math.max(hy, p.y);
-      hz = Math.max(hz, p.z);
+    for (let at = 0; at < c.length; at += 3) {
+      const x = c[at] as number;
+      const y = c[at + 1] as number;
+      const z = c[at + 2] as number;
+      lx = Math.min(lx, x);
+      ly = Math.min(ly, y);
+      lz = Math.min(lz, z);
+      hx = Math.max(hx, x);
+      hy = Math.max(hy, y);
+      hz = Math.max(hz, z);
     }
     return [new Point3D(lx, ly, lz), new Point3D(hx, hy, hz)];
   }
+}
+
+// One color for each of a number of points.
+function filled(count: number, color: Rgba8): Uint8Array {
+  const bytes = new Uint8Array(count * 4);
+  for (let at = 0; at < bytes.length; at += 4) {
+    bytes[at] = color.r;
+    bytes[at + 1] = color.g;
+    bytes[at + 2] = color.b;
+    bytes[at + 3] = color.a;
+  }
+  return bytes;
 }
 
 function toData(parts: ModelParts): ModelFileData {

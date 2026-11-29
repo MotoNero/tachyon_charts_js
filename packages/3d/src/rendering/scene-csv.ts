@@ -65,9 +65,10 @@ export function sceneToCsv(scene: Scene3D): string {
     }
   });
   scene.meshes.forEach((mesh, i) => {
-    for (const vertex of mesh.vertices) {
-      const p = vertex.position;
-      row(`mesh ${String(i + 1)}`, p.x, p.y, p.z, p.z);
+    const p = mesh.positions;
+    for (let at = 0; at < p.length; at += 3) {
+      const z = p[at + 2] as number;
+      row(`mesh ${String(i + 1)}`, p[at] as number, p[at + 1] as number, z, z);
     }
   });
   scene.waterfalls.forEach((waterfall, i) => {

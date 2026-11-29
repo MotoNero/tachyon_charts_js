@@ -41,7 +41,7 @@ export {
 } from './scene/point-cloud';
 export { Pie3D, type Pie3DOptions } from './scene/pie';
 export type { Pick3D, Pick3DFinder, PickReach } from './scene/picking';
-export { Mesh3D, type ColorScale3D, type Mesh3DOptions, type Vertex3D } from './scene/mesh';
+export { Mesh3D, type ColorScale3D, type Mesh3DArrays, type Mesh3DOptions, type Vertex3D } from './scene/mesh';
 export { Camera3D, type CameraProjection, type CameraView, type Ray3D } from './scene/camera';
 export { Matrix3D, Point3D } from './scene/matrix';
 export { BoxMap, Line3D, Points3D, Scatter3D, type Line3DOptions, type Scatter3DOptions } from './scene/points';

@@ -94,15 +94,19 @@ export function createKnot(along = 4000, around = 125): ModelFileData {
     return model;
   }
   const arrays = knots.get(key) ?? knotArrays(along, around);
-  const positions = new Array<Point3D>(arrays.positions.length / 3);
-  for (let i = 0; i < positions.length; i++) {
-    positions[i] = new Point3D(
-      arrays.positions[i * 3] as number,
-      arrays.positions[i * 3 + 1] as number,
-      arrays.positions[i * 3 + 2] as number,
-    );
+  const knot = new ModelFileData(arrays.positions, arrays.triangles);
+  knotModels.set(key, knot);
+  return knot;
+}
+
+/** The heights of the points of a model, its z coordinates. */
+export function heightsOf(model: ModelFileData): Float64Array {
+  const c = model.coordinates;
+  const heights = new Float64Array(model.pointCount);
+  for (let i = 0; i < heights.length; i++) {
+    heights[i] = c[i * 3 + 2] as number;
   }
-  return new ModelFileData(positions, Array.from(arrays.triangles));
+  return heights;
 }
 
 // The pipe bend with flanges, made as a binary STL file and read back like one from disk.

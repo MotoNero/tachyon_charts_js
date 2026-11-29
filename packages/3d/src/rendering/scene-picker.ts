@@ -63,7 +63,7 @@ export class ScenePicker {
   constructor(private readonly scene: Scene3D) {}
 
   /** Takes over a surface of triangles as it lies in the box. */
-  addMesh(mesh: Mesh3D, positions: readonly Point3D[], indices: Uint32Array, source: object): void {
+  addMesh(mesh: Mesh3D, positions: Float64Array, indices: Uint32Array, source: object): void {
     this.meshes.set(mesh, { mesh, tree: new MeshTree(positions, indices), source });
   }
 
@@ -230,11 +230,10 @@ export class ScenePicker {
       }
       state.far = hit.distance;
       const [a, b, c] = entry.tree.corners(hit.triangle);
-      const vertices = entry.mesh.vertices;
       const w = 1 - hit.u - hit.v;
-      const pa = (vertices[a] as { position: Point3D }).position;
-      const pb = (vertices[b] as { position: Point3D }).position;
-      const pc = (vertices[c] as { position: Point3D }).position;
+      const pa = entry.mesh.position(a);
+      const pb = entry.mesh.position(b);
+      const pc = entry.mesh.position(c);
       const values = entry.mesh.values;
       state.best = {
         position: pa.times(w).plus(pb.times(hit.u)).plus(pc.times(hit.v)),
