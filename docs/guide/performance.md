@@ -11,7 +11,7 @@ Measured with WebGPU in Edge on a laptop GPU, 1920 × 1080, charts drawing in th
 | Line, 10 million points, zoom and pan | ≥ 60 FPS | 60 FPS |
 | Scatter, 10 million points, a color per point | ≥ 60 FPS | 60 FPS |
 | Streaming, 10 series × 100 000 points per second | ≥ 60 FPS, no frame > 33 ms | 60 FPS, longest frame 18 ms |
-| 50 charts on a page, all streaming | ≥ 45 FPS each | 53 FPS each |
+| 50 charts on a page, all streaming | ≥ 45 FPS each | 46 FPS each |
 | An idle chart | no frames, < 1 % CPU | no frames, 0.13 % CPU |
 | JavaScript of core, the renderers and element, fallbacks and export loaded when needed | < 250 KB compressed | 126 KB gzip in all |
 | First frame after loading the page | < 300 ms | 292 ms |

@@ -389,7 +389,7 @@ WebGPU in Edge on a laptop GPU, 1920 × 1080:
 | Line, 10 million points, zoom and pan | 60 FPS |
 | Scatter, 10 million points, a color per point | 60 FPS |
 | Streaming, 10 series × 100 000 points per second | 60 FPS |
-| 50 charts on a page, all streaming | 53 FPS each |
+| 50 charts on a page, all streaming | 46 FPS each |
 | A billion values from a column file, first frame | 308 ms |
 | An idle chart | 0.13 % CPU |
 
