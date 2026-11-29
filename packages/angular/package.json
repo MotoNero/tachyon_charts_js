@@ -1,0 +1,28 @@
+{
+  "name": "@tachyon-charts/angular",
+  "version": "0.1.0-dev",
+  "description": "Tachyon Charts: Angular providers and schemas for the <tachyon-chart> web component.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@tachyon-charts/core": "workspace:*",
+    "@tachyon-charts/element": "workspace:*"
+  },
+  "peerDependencies": {
+    "@angular/core": ">=17"
+  },
+  "devDependencies": {
+    "@angular/core": "22.2.6",
+    "rxjs": "7.8.2"
+  }
+}

@@ -553,7 +553,7 @@ function medicalFilesPage(): Page {
     name: 'Medical files',
     group: 'Medical',
     hint: medicalHint,
-    prepare: () => MedicalPhantoms.prepare(),
+    prepare: () => MedicalPhantoms.prepare('head'),
     configure: (c) => {
       // Until a file is chosen, a slice of the synthetic head.
       const slice = MedicalSlices.display(MedicalPhantoms.head(), 'axial', new Point3D(0, 0, 97));
@@ -633,7 +633,7 @@ function medicalMprPage(): Page {
     name: 'Medical MPR',
     group: 'Medical',
     hint: mprHint,
-    prepare: () => MedicalPhantoms.prepare(),
+    prepare: () => MedicalPhantoms.prepare('thorax'),
     configure: (c) => {
       // The synthetic chest in the lung window: the volume with its planes, the three slices below.
       display = new MedicalMprDisplay(MedicalPhantoms.thorax());
@@ -657,7 +657,7 @@ function medicalAnalysisPage(): Page {
     name: 'Medical analysis',
     group: 'Medical',
     hint: 'Drag a point of the line or the circle: profile and histogram follow | Drag elsewhere: window, the band in the histogram follows | Wheel: slices',
-    prepare: () => MedicalPhantoms.prepare(),
+    prepare: () => MedicalPhantoms.prepare('head'),
     configure: (c) => {
       const display = new MedicalMprDisplay(MedicalPhantoms.head());
       display.applyPreset(CtWindowPresets.brain);
@@ -701,7 +701,7 @@ function medicalReformatPage(): Page {
     name: 'Medical oblique and curved',
     group: 'Medical',
     hint: 'Drag an end of the line: the oblique plane follows | Drag a point of the arc: the curved section follows | Wheel on the oblique plane: move it | Key V on the oblique plane: it faces the 3D view | Drag elsewhere: window',
-    prepare: () => MedicalPhantoms.prepare(),
+    prepare: () => MedicalPhantoms.prepare('thorax'),
     configure: (c) => {
       // The synthetic chest: a line across the axial slice for the oblique plane, an arc along the front of the body.
       const display = new MedicalMprDisplay(MedicalPhantoms.thorax());
@@ -747,7 +747,7 @@ let headLabelVolume: Uint16Array | undefined;
 // The labels of the synthetic head from the example worker: a focus and a cavity, each an ellipsoid in shares of the
 // volume.
 async function prepareHeadLabels(): Promise<void> {
-  await MedicalPhantoms.prepare();
+  await MedicalPhantoms.prepare('head');
   const data = MedicalPhantoms.head().data;
   headLabelVolume ??= await exampleData('headLabels', data.width, data.height, data.depth);
 }
@@ -806,7 +806,7 @@ function medicalPages(): Page[] {
       name: 'Medical measurements',
       group: 'Medical',
       hint: 'Keys D, A, C, R, F or the bar: distance, angle, circle, rectangle, freehand, then drag | Drag a point: change | Delete: remove | Ctrl+Z: undo | Left drag elsewhere: window',
-      prepare: () => MedicalPhantoms.prepare(),
+      prepare: () => MedicalPhantoms.prepare('head'),
       configure: (c) => {
         const slice = MedicalSlices.cut(MedicalPhantoms.head(), 'axial', new Point3D(0, 0, 97));
         const image = new MedicalImageDisplay(
@@ -865,7 +865,7 @@ function medicalPages(): Page[] {
       name: 'Medical image',
       group: 'Medical',
       hint: medicalHint,
-      prepare: () => MedicalPhantoms.prepare(),
+      prepare: () => MedicalPhantoms.prepare('head'),
       configure: (c) => {
         // One axial plane of the synthetic head, without patient data, as a scanner would store it.
         const slice = MedicalSlices.cut(MedicalPhantoms.head(), 'axial', new Point3D(0, 0, 97));

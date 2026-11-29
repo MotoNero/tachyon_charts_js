@@ -54,6 +54,9 @@ function across(low: number, high: number, index: number, count: number): number
   return low + ((high - low) * index) / (count - 1);
 }
 
+// The time the tree of a mesh may take at once while it forms, in milliseconds.
+const treeSlice = 6;
+
 /** @internal Finds what lies on a ray through the box. */
 export class ScenePicker {
   private readonly meshes = new Map<Mesh3D, MeshEntry>();
@@ -64,7 +67,15 @@ export class ScenePicker {
 
   /** Takes over a surface of triangles as it lies in the box. */
   addMesh(mesh: Mesh3D, positions: Float64Array, indices: Uint32Array, source: object): void {
-    this.meshes.set(mesh, { mesh, tree: new MeshTree(positions, indices), source });
+    const tree = new MeshTree(positions, indices);
+    this.meshes.set(mesh, { mesh, tree, source });
+    // The tree forms in slices of a few milliseconds between frames; until then the mesh answers no search.
+    const step = (): void => {
+      if (this.meshes.get(mesh)?.tree === tree && !tree.buildSome(treeSlice)) {
+        setTimeout(step, 0);
+      }
+    };
+    setTimeout(step, 0);
   }
 
   /** Takes over the bubbles of an object as they lie in the box. */
@@ -224,6 +235,9 @@ export class ScenePicker {
   private findOnMeshes(probe: Probe): void {
     const { ray, near, state } = probe;
     for (const entry of this.meshes.values()) {
+      if (!entry.tree.ready) {
+        continue;
+      }
       const hit = entry.tree.find(ray, near, state.far);
       if (!hit) {
         continue;

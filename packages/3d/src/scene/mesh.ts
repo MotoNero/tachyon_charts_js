@@ -127,27 +127,49 @@ export class Mesh3D {
   }
 }
 
-function finiteAt(positions: Float64Array | Float32Array, corner: number): boolean {
-  const at = corner * 3;
-  return Number.isFinite(positions[at]) && Number.isFinite(positions[at + 1]) && Number.isFinite(positions[at + 2]);
-}
-
-/** @internal The triangles whose three corners are all finite; positions x, y and z after each other. */
+/**
+ * @internal The triangles whose three corners are all finite; positions x, y and z after each other. When every corner
+ * is finite, the triangles come back as they are, without a copy.
+ */
 export function validIndices(positions: Float64Array | Float32Array, indices: Uint32Array): Uint32Array {
-  const valid = new Uint32Array(indices.length - (indices.length % 3));
+  // Whether each corner is finite, once per corner instead of for every triangle around it.
+  let finite: Uint8Array | undefined;
+  for (let corner = 0; corner * 3 < positions.length; corner++) {
+    const at = corner * 3;
+    const ok =
+      Number.isFinite(positions[at]) && Number.isFinite(positions[at + 1]) && Number.isFinite(positions[at + 2]);
+    if (!ok) {
+      finite ??= new Uint8Array(positions.length / 3).fill(1, 0, corner);
+    } else if (finite) {
+      finite[corner] = 1;
+    }
+  }
+  const whole = indices.length - (indices.length % 3);
+  const corners = positions.length / 3;
+  if (!finite) {
+    let highest = 0;
+    for (let i = 0; i < whole; i++) {
+      highest = Math.max(highest, indices[i] as number);
+    }
+    if (highest < corners) {
+      return whole === indices.length ? indices : indices.subarray(0, whole);
+    }
+    finite = new Uint8Array(corners).fill(1);
+  }
+  const valid = new Uint32Array(whole);
   let count = 0;
   for (let i = 0; i + 2 < indices.length; i += 3) {
     const a = indices[i] as number;
     const b = indices[i + 1] as number;
     const c = indices[i + 2] as number;
-    if (finiteAt(positions, a) && finiteAt(positions, b) && finiteAt(positions, c)) {
+    if (finite[a] === 1 && finite[b] === 1 && finite[c] === 1) {
       valid[count] = a;
       valid[count + 1] = b;
       valid[count + 2] = c;
       count += 3;
     }
   }
-  return count === valid.length ? valid : valid.slice(0, count);
+  return valid.subarray(0, count);
 }
 
 function addTo(sums: Float64Array, at: number, x: number, y: number, z: number): void {

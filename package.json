@@ -10,7 +10,8 @@
   "scripts": {
     "showroom": "vite --open /examples/showroom/index.html",
     "configurator": "vite --open /examples/configurator/index.html",
-    "build": "tsc -b && node tools/fix-dist-imports.mjs && vite build examples/basic --logLevel warn && vite build examples/web-component --logLevel warn && vite build examples/showroom --logLevel warn && vite build examples/configurator --logLevel warn",
+    "frameworks": "vite --open /examples/frameworks/react.html",
+    "build": "tsc -b && node tools/fix-dist-imports.mjs && vite build examples/basic --logLevel warn && vite build examples/web-component --logLevel warn && vite build examples/showroom --logLevel warn && vite build examples/configurator --logLevel warn && vite build examples/frameworks --logLevel warn",
     "clean": "tsc -b --clean",
     "format": "prettier --write ."
   },

@@ -1,0 +1,28 @@
+{
+  "name": "@tachyon-charts/react",
+  "version": "0.1.0-dev",
+  "description": "Tachyon Charts: A React component around the <tachyon-chart> web component.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@tachyon-charts/core": "workspace:*",
+    "@tachyon-charts/element": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "@types/react": "19.3.0"
+  }
+}

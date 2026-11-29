@@ -355,6 +355,31 @@ few lines:
 That's it: zoom, pan, crosshair, light and dark theme and a high-DPI canvas come with it. Works with any framework or
 none. More in [Getting started](docs/guide/getting-started.md).
 
+### React, Vue and Angular
+
+A thin package per framework hands the chart to the element and turns its events into the framework's own:
+
+```tsx
+// React
+import { TachyonChart } from '@tachyon-charts/react';
+<TachyonChart chart={chart} theme="auto" style={{ height: 400 }} onReady={() => setReady(true)} />;
+```
+
+```ts
+// Vue
+import { TachyonChart } from '@tachyon-charts/vue';
+h(TachyonChart, { chart, theme: 'auto', style: { height: '400px' }, onReady: () => (ready.value = true) });
+```
+
+```ts
+// Angular: provideTachyonCharts() in the providers, then bind the element directly
+import { provideTachyonCharts, tachyonChartSchemas } from '@tachyon-charts/angular';
+@Component({ schemas: tachyonChartSchemas, template: `<tachyon-chart [chart]="chart()" (tachyon-ready)="ready()" />` })
+```
+
+A new chart object draws the new chart. Working apps for all three: `examples/frameworks`, started with
+`corepack pnpm frameworks`.
+
 ## Measured, not promised
 
 WebGPU in Edge on a laptop GPU, 1920 × 1080:
@@ -383,6 +408,7 @@ showroom shows every feature on a page of its own. [Showroom and configurator](d
 |---|---|
 | `@tachyon-charts/core` | Charts, axes, data, interaction, themes |
 | `@tachyon-charts/element` | The web component `<tachyon-chart>` |
+| `@tachyon-charts/react`, `/vue`, `/angular` | The chart in React, Vue and Angular |
 | `@tachyon-charts/render-webgpu` | WebGPU renderer |
 | `@tachyon-charts/render-webgl` | WebGL 2 fallback |
 | `@tachyon-charts/render-canvas` | Canvas 2D fallback and export |

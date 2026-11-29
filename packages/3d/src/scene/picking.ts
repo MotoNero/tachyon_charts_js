@@ -258,16 +258,17 @@ interface TreeNode {
 }
 
 const leafSize = 8;
+// The node a place holds until its split is done.
+const placeholder: TreeNode = { low: Point3D.zero, high: Point3D.zero, first: 0, count: 0 };
 
 /**
- * @internal A tree of boxes around the triangles of a surface, so that a search only visits few of them. It forms at
- * the first search: a model of a million triangles would hold the page for a while when it appears, though nobody may
- * point at it.
+ * @internal A tree of boxes around the triangles of a surface, so that a search only visits few of them. It forms in
+ * slices of time ({@link MeshTree.buildSome}), so that a model of a million triangles, whose tree takes a fifth of a
+ * second, never holds the page; a search before then builds the rest at once.
  */
 export class MeshTree {
   private order = new Int32Array(0);
   private readonly nodes: TreeNode[] = [];
-  private built = false;
   // The middle of each triangle and its box, x, y and z each: computed once instead of at every level of the tree.
   private centers = new Float64Array(0);
   private bounds = new Float64Array(0);
@@ -277,24 +278,68 @@ export class MeshTree {
     private readonly indices: Uint32Array,
   ) {}
 
-  private ensureBuilt(): void {
-    if (this.built) {
-      return;
-    }
-    this.built = true;
+  // 0 while the triangles are measured, 1 while the tree splits them, 2 when it is complete.
+  private phase = 0;
+  private measured = 0;
+  // The splits still to do: first triangle, count and the place of the node, three numbers each.
+  private readonly tasks: number[] = [];
+
+  /** Whether the tree is complete. */
+  get ready(): boolean {
+    return this.phase === 2;
+  }
+
+  /**
+   * Builds on the tree for about the given time.
+   * @param budget - The time in milliseconds; Infinity builds it complete.
+   * @returns Whether the tree is complete.
+   */
+  buildSome(budget: number): boolean {
+    const end = performance.now() + budget;
     const count = Math.trunc(this.indices.length / 3);
-    this.order = new Int32Array(count);
-    this.centers = new Float64Array(count * 3);
-    this.bounds = new Float64Array(count * 6);
-    for (let triangle = 0; triangle < count; triangle++) {
-      this.order[triangle] = triangle;
-      this.measure(triangle);
+    if (this.phase === 0) {
+      if (this.measured === 0) {
+        this.order = new Int32Array(count);
+        this.centers = new Float64Array(count * 3);
+        this.bounds = new Float64Array(count * 6);
+      }
+      while (this.measured < count) {
+        const stop = Math.min(count, this.measured + 4096);
+        for (let triangle = this.measured; triangle < stop; triangle++) {
+          this.order[triangle] = triangle;
+          this.measure(triangle);
+        }
+        this.measured = stop;
+        if (this.measured < count && performance.now() > end) {
+          return false;
+        }
+      }
+      this.phase = 1;
+      if (count > 0) {
+        this.nodes.push(placeholder);
+        this.tasks.push(0, count, 0);
+      }
     }
-    if (count > 0) {
-      this.build(0, count);
+    let done = 0;
+    while (this.tasks.length > 0) {
+      const slot = this.tasks.pop() as number;
+      const size = this.tasks.pop() as number;
+      const first = this.tasks.pop() as number;
+      this.split(first, size, slot);
+      if (++done % 32 === 0 && performance.now() > end) {
+        return false;
+      }
     }
+    this.phase = 2;
     this.centers = new Float64Array(0);
     this.bounds = new Float64Array(0);
+    return true;
+  }
+
+  private ensureBuilt(): void {
+    if (this.phase !== 2) {
+      this.buildSome(Infinity);
+    }
   }
 
   // The middle and the box of a triangle into the arrays.
@@ -364,7 +409,8 @@ export class MeshTree {
     return this.centers[triangle * 3 + axis] as number;
   }
 
-  private build(first: number, count: number): number {
+  // The node of a run of triangles at its place; a run larger than a leaf splits in two, left to later tasks.
+  private split(first: number, count: number, slot: number): void {
     let lx = Infinity;
     let ly = Infinity;
     let lz = Infinity;
@@ -380,11 +426,10 @@ export class MeshTree {
       hy = Math.max(hy, this.bounds[at + 4] as number);
       hz = Math.max(hz, this.bounds[at + 5] as number);
     }
-    const index = this.nodes.length;
     const node: TreeNode = { low: new Point3D(lx, ly, lz), high: new Point3D(hx, hy, hz), first, count };
-    this.nodes.push(node);
+    this.nodes[slot] = node;
     if (count <= leafSize) {
-      return index;
+      return;
     }
     const sx = hx - lx;
     const sy = hy - ly;
@@ -414,12 +459,10 @@ export class MeshTree {
       below = Math.trunc(count / 2);
     }
     const children = this.nodes.length;
-    this.nodes.push(node, node);
-    this.nodes[children] = this.nodes[this.build(first, below)] as TreeNode;
-    this.nodes[children + 1] = this.nodes[this.build(first + below, count - below)] as TreeNode;
+    this.nodes.push(placeholder, placeholder);
     node.first = children;
     node.count = 0;
-    return index;
+    this.tasks.push(first, below, children, first + below, count - below, children + 1);
   }
 }
 

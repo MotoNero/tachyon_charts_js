@@ -345,7 +345,7 @@ export interface MedicalOrientationMarks {
 
 // @public
 export const MedicalPhantoms: {
-    prepare(): Promise<void>;
+    prepare(...kinds: PhantomKind[]): Promise<void>;
     head(): MedicalVolume;
     thorax(): MedicalVolume;
 };
@@ -478,6 +478,9 @@ export class PatientOrientation {
     readonly down: Point3D;
     get normal(): Point3D;
 }
+
+// @public
+export type PhantomKind = 'head' | 'thorax';
 
 // @public
 export const version = "0.1.0-dev";

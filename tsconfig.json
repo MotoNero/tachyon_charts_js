@@ -36,6 +36,15 @@
     },
     {
       "path": "packages/configurator"
+    },
+    {
+      "path": "packages/react"
+    },
+    {
+      "path": "packages/vue"
+    },
+    {
+      "path": "packages/angular"
     }
   ]
 }

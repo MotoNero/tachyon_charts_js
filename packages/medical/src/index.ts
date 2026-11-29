@@ -4,7 +4,7 @@ export const version = '0.1.0-dev';
 export { CtWindowPresets, MedicalVolume, MedicalWindow, PatientOrientation, type ImageSpacing } from './medical-image';
 export { MedicalImageDisplay, type MedicalImageProbe, type MedicalOrientationMarks } from './image-display';
 export { MedicalSlices, type MedicalMprPlane, type MedicalSlice } from './slices';
-export { MedicalPhantoms } from './phantoms';
+export { MedicalPhantoms, type PhantomKind } from './phantoms';
 export {
   DicomReadError,
   DicomReader,

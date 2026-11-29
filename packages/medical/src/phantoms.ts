@@ -19,22 +19,35 @@ const axial = new PatientOrientation(new Point3D(1, 0, 0), new Point3D(0, 1, 0))
 let head: Uint16Array | undefined;
 let thorax: Uint16Array | undefined;
 
-let preparing: Promise<void> | undefined;
+const preparing = new Map<PhantomKind, Promise<void>>();
+
+/** A phantom of {@link MedicalPhantoms}. */
+export type PhantomKind = 'head' | 'thorax';
 
 /** Synthetic CT volumes without patient data: a head and a chest. */
 export const MedicalPhantoms = {
   /**
-   * Builds both volumes in a worker, so that the page stays responsive: they take a second or more. `head` and
-   * `thorax` then return at once. Without workers, such as in Node.js, it builds them here.
+   * Builds the volumes in workers, each in its own and side by side, so that the page stays responsive: they take a
+   * second or more. `head` and `thorax` then return at once. Without workers, such as in Node.js, it builds them here.
+   * @param kinds - The phantoms to build; both by default. A page that shows the head need not wait for the chest.
    */
-  prepare(): Promise<void> {
-    if (head && thorax) {
-      return Promise.resolve();
-    }
-    preparing ??= buildInWorker().finally(() => {
-      preparing = undefined;
-    });
-    return preparing;
+  prepare(...kinds: PhantomKind[]): Promise<void> {
+    const wanted: PhantomKind[] = kinds.length > 0 ? kinds : ['head', 'thorax'];
+    return Promise.all(
+      wanted.map((kind) => {
+        if ((kind === 'head' ? head : thorax) !== undefined) {
+          return Promise.resolve();
+        }
+        let built = preparing.get(kind);
+        if (!built) {
+          built = buildInWorker(kind).finally(() => {
+            preparing.delete(kind);
+          });
+          preparing.set(kind, built);
+        }
+        return built;
+      }),
+    ).then(() => undefined);
   },
 
   /** A head of 256 × 256 × 192 voxels of 0.75 × 0.75 × 1 mm, in Hounsfield units, built once. */
@@ -70,31 +83,38 @@ export const MedicalPhantoms = {
 
 // All places in millimetres from the middle of the head; x to the left, y backwards, z upwards.
 // Both volumes from the phantom worker, or built here where there are no workers.
-async function buildInWorker(): Promise<void> {
+async function buildInWorker(kind: PhantomKind): Promise<void> {
   if (typeof Worker === 'undefined') {
-    head ??= createHead();
-    thorax ??= createThorax();
+    keep(kind, kind === 'head' ? createHead() : createThorax());
     return;
   }
   const worker = new Worker(new URL('./phantom-worker-entry.js', import.meta.url), { type: 'module' });
   try {
-    const built = await new Promise<{ head: Uint16Array; thorax: Uint16Array }>((resolve, reject) => {
-      worker.onmessage = (event: MessageEvent<{ head: Uint16Array; thorax: Uint16Array } | { error: string }>) => {
+    const values = await new Promise<Uint16Array>((resolve, reject) => {
+      worker.onmessage = (event: MessageEvent<{ values: Uint16Array } | { error: string }>) => {
         if ('error' in event.data) {
           reject(new Error(event.data.error));
         } else {
-          resolve(event.data);
+          resolve(event.data.values);
         }
       };
       worker.onerror = (event) => {
         reject(new Error(event.message));
       };
-      worker.postMessage({ head: head === undefined, thorax: thorax === undefined });
+      worker.postMessage({ kind });
     });
-    head ??= built.head;
-    thorax ??= built.thorax;
+    keep(kind, values);
   } finally {
     worker.terminate();
+  }
+}
+
+// Keeps a phantom built in a worker, unless one was built here meanwhile.
+function keep(kind: PhantomKind, values: Uint16Array): void {
+  if (kind === 'head') {
+    head ??= values;
+  } else {
+    thorax ??= values;
   }
 }
 

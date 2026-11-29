@@ -1,0 +1,27 @@
+{
+  "name": "@tachyon-charts/vue",
+  "version": "0.1.0-dev",
+  "description": "Tachyon Charts: A Vue component around the <tachyon-chart> web component.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@tachyon-charts/core": "workspace:*",
+    "@tachyon-charts/element": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": "^3.3"
+  },
+  "devDependencies": {
+    "vue": "3.5.45"
+  }
+}
