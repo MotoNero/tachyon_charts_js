@@ -3,7 +3,6 @@ import {
   FrequencyMask,
   CrosshairModifier,
   spectrum,
-  SeededRandom,
   SpectrumDisplay,
   ZoomPanModifier,
   HeatmapData,
@@ -40,14 +39,9 @@ import {
   Waterfall3D,
   VolumeData,
   evenContours,
+  type ModelFileData,
 } from '@tachyon-charts/3d';
-import {
-  ColumnFileWriter,
-  opfsFile,
-  writableSink,
-  buildCloudPagesInWorker,
-  type CloudPagesBuild,
-} from '@tachyon-charts/large-data';
+import { opfsFile, buildCloudPagesInWorker, type CloudPagesBuild } from '@tachyon-charts/large-data';
 import {
   cloudFromLas,
   createAntenna,
@@ -62,6 +56,9 @@ import {
   volumeThrough,
   bodyNifti,
   volumeFromNifti,
+  prepareBody,
+  prepareKnot,
+  prepareLandscapeLas,
 } from './models3d';
 import { GeoProjection, TileSource, WorldMap, map, tiles } from '@tachyon-charts/geo';
 import {
@@ -82,7 +79,18 @@ import {
   type MedicalVolume,
 } from '@tachyon-charts/medical';
 import { t } from './texts';
-import { sayer, type PageRun, type Page, instrument, pieValues, pieNames } from './page-kit';
+import { fieldValues, headLabelValues } from './example-data';
+import {
+  exampleData,
+  exampleFile,
+  makeRoom,
+  sayer,
+  type PageRun,
+  type Page,
+  instrument,
+  pieValues,
+  pieNames,
+} from './page-kit';
 
 const hint3D =
   'Drag: turn | Shift+drag: move | Wheel: zoom | Arrow keys: turn | Double click, Home: start | Pointer: values | Click: marker, Delete removes it';
@@ -92,18 +100,27 @@ const hintPlanes =
   'Drag the orange outline: move the plane | Drag: turn | Shift+drag: move | Wheel: zoom | Arrow keys: turn | Double click, Home: start';
 
 // A wave and a hill over 6 × 6, as ContourData.CreateField of the .NET version.
+const fields = new Map<number, HeatmapData>();
+
+// Computes a field in the example worker, then its grid in a task of its own; `field3D` then takes it. A field of
+// 4096 × 4096 so adds nothing to the first frame of its chart.
+async function prepareField(side: number): Promise<void> {
+  if (!fields.has(side)) {
+    const values = await exampleData('field', side);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const data = new HeatmapData(side, side);
+    data.setValues(values);
+    fields.set(side, data);
+  }
+}
+
 function field3D(side: number): HeatmapData {
-  const values = new Float32Array(side * side);
-  for (let row = 0; row < side; row++) {
-    const y = (row * 6) / side;
-    for (let column = 0; column < side; column++) {
-      const x = (column * 6) / side;
-      values[row * side + column] =
-        Math.sin(x) * Math.cos(y * 1.3) + 0.6 * Math.exp(-((x - 2) * (x - 2) + (y - 4) * (y - 4)));
-    }
+  const prepared = fields.get(side);
+  if (prepared) {
+    return prepared;
   }
   const data = new HeatmapData(side, side);
-  data.setValues(values);
+  data.setValues(fieldValues(side));
   return data;
 }
 
@@ -385,25 +402,9 @@ async function writeCloudFile(progress: (share: number) => void): Promise<void> 
   if ((await handle.getFile()).size >= 64 + cloudFile.count * 12) {
     return;
   }
-  const writer = new ColumnFileWriter(writableSink(await handle.createWritable()), { type: 'float32', columns: 3 });
-  const chunk = new Float32Array(3 * (1 << 20));
-  const part = 1 << 20;
-  for (let first = 0; first < cloudFile.count; first += part) {
-    const size = Math.min(part, cloudFile.count - first);
-    // Hills and ripples over -10 to 10, each part with a random generator of its own.
-    const random = new SeededRandom(first / part);
-    for (let i = 0; i < size; i++) {
-      const a = random.nextDouble() * 2 - 1;
-      const b = random.nextDouble() * 2 - 1;
-      chunk[i * 3] = a * 10;
-      chunk[i * 3 + 1] = b * 10;
-      chunk[i * 3 + 2] =
-        0.45 * Math.sin(a * 12) * Math.cos(b * 9) + 0.15 * Math.sin((a + b) * 33) + 0.02 * random.nextDouble();
-    }
-    await writer.append(size * 3 === chunk.length ? chunk : chunk.subarray(0, size * 3));
-    progress((first + size) / cloudFile.count);
-  }
-  await writer.close();
+  await makeRoom(cloudFile.count * 12, cloudFile.path);
+  // The points come from the example worker, which writes them straight into the file.
+  await exampleFile('cloud', cloudFile.path, cloudFile.count, progress);
 }
 
 function cloudPagesPage(): Page {
@@ -551,6 +552,7 @@ function medicalFilesPage(): Page {
     name: 'Medical files',
     group: 'Medical',
     hint: medicalHint,
+    prepare: () => MedicalPhantoms.prepare(),
     configure: (c) => {
       // Until a file is chosen, a slice of the synthetic head.
       const slice = MedicalSlices.display(MedicalPhantoms.head(), 'axial', new Point3D(0, 0, 97));
@@ -630,6 +632,7 @@ function medicalMprPage(): Page {
     name: 'Medical MPR',
     group: 'Medical',
     hint: mprHint,
+    prepare: () => MedicalPhantoms.prepare(),
     configure: (c) => {
       // The synthetic chest in the lung window: the volume with its planes, the three slices below.
       display = new MedicalMprDisplay(MedicalPhantoms.thorax());
@@ -653,6 +656,7 @@ function medicalAnalysisPage(): Page {
     name: 'Medical analysis',
     group: 'Medical',
     hint: 'Drag a point of the line or the circle: profile and histogram follow | Drag elsewhere: window, the band in the histogram follows | Wheel: slices',
+    prepare: () => MedicalPhantoms.prepare(),
     configure: (c) => {
       const display = new MedicalMprDisplay(MedicalPhantoms.head());
       display.applyPreset(CtWindowPresets.brain);
@@ -696,6 +700,7 @@ function medicalReformatPage(): Page {
     name: 'Medical oblique and curved',
     group: 'Medical',
     hint: 'Drag an end of the line: the oblique plane follows | Drag a point of the arc: the curved section follows | Wheel on the oblique plane: move it | Key V on the oblique plane: it faces the 3D view | Drag elsewhere: window',
+    prepare: () => MedicalPhantoms.prepare(),
     configure: (c) => {
       // The synthetic chest: a line across the axial slice for the oblique plane, an arc along the front of the body.
       const display = new MedicalMprDisplay(MedicalPhantoms.thorax());
@@ -736,24 +741,20 @@ function medicalReformatPage(): Page {
   };
 }
 
-// The labels of the synthetic head: a focus and a cavity, each an ellipsoid in shares of the volume.
+let headLabelVolume: Uint16Array | undefined;
+
+// The labels of the synthetic head from the example worker: a focus and a cavity, each an ellipsoid in shares of the
+// volume.
+async function prepareHeadLabels(): Promise<void> {
+  await MedicalPhantoms.prepare();
+  const data = MedicalPhantoms.head().data;
+  headLabelVolume ??= await exampleData('headLabels', data.width, data.height, data.depth);
+}
+
 function headLabels(): MedicalSegmentation {
   const head = MedicalPhantoms.head();
   const data = head.data;
-  const labels = new Uint16Array(data.width * data.height * data.depth);
-  for (let z = 0; z < data.depth; z++) {
-    const nz = z / (data.depth - 1);
-    for (let y = 0; y < data.height; y++) {
-      const ny = y / (data.height - 1);
-      for (let x = 0; x < data.width; x++) {
-        const nx = x / (data.width - 1);
-        const focus = ((nx - 0.32) / 0.11) ** 2 + ((ny - 0.46) / 0.14) ** 2 + ((nz - 0.52) / 0.16) ** 2 < 1;
-        const cavity = ((nx - 0.56) / 0.12) ** 2 + ((ny - 0.5) / 0.19) ** 2 + ((nz - 0.5) / 0.28) ** 2 < 1;
-        const outside = cavity ? 2 : 0;
-        labels[(z * data.height + y) * data.width + x] = focus ? 1 : outside;
-      }
-    }
-  }
+  const labels = headLabelVolume ?? headLabelValues(data.width, data.height, data.depth);
   const focus = new MedicalSegment(1, t('Focus'), { r: 245, g: 70, b: 80, a: 255 });
   focus.opacity = 0.62;
   const cavity = new MedicalSegment(2, t('Cavity'), { r: 45, g: 205, b: 235, a: 255 });
@@ -776,6 +777,7 @@ function medicalSegmentationPage(): Page {
     name: 'Medical segmentation',
     group: 'Medical',
     hint: mprHint,
+    prepare: prepareHeadLabels,
     configure: (c) => {
       display = new MedicalMprDisplay(MedicalPhantoms.head());
       display.addSegmentation(headLabels());
@@ -803,6 +805,7 @@ function medicalPages(): Page[] {
       name: 'Medical measurements',
       group: 'Medical',
       hint: 'Keys D, A, C, R, F or the bar: distance, angle, circle, rectangle, freehand, then drag | Drag a point: change | Delete: remove | Ctrl+Z: undo | Left drag elsewhere: window',
+      prepare: () => MedicalPhantoms.prepare(),
       configure: (c) => {
         const slice = MedicalSlices.cut(MedicalPhantoms.head(), 'axial', new Point3D(0, 0, 97));
         const image = new MedicalImageDisplay(
@@ -861,6 +864,7 @@ function medicalPages(): Page[] {
       name: 'Medical image',
       group: 'Medical',
       hint: medicalHint,
+      prepare: () => MedicalPhantoms.prepare(),
       configure: (c) => {
         // One axial plane of the synthetic head, without patient data, as a scanner would store it.
         const slice = MedicalSlices.cut(MedicalPhantoms.head(), 'axial', new Point3D(0, 0, 97));
@@ -878,6 +882,9 @@ function medicalPages(): Page[] {
     },
   ];
 }
+
+// The mesh of the knot of a million triangles, made once while the page prepares.
+let knotMesh: ReturnType<ModelFileData['toValueMesh']> | undefined;
 
 function pages3D(): Page[] {
   return [
@@ -980,6 +987,7 @@ function pages3D(): Page[] {
       name: 'Cloud from a LAS file',
       group: '3D',
       hint: hint3D,
+      prepare: () => prepareLandscapeLas(2_000_000),
       configure: (c) => {
         scene3D(c, (s) => cloudFromLas(s, landscapeLas(2_000_000)).title(t('Scanned landscape')));
       },
@@ -989,6 +997,7 @@ function pages3D(): Page[] {
       name: 'Volume slices',
       group: '3D',
       hint: hintPlanes,
+      prepare: () => prepareBody(256),
       configure: (c) => {
         scene3D(c, (s) => volumeSlices(s, 256).title(t('Slices through a body')));
       },
@@ -998,6 +1007,7 @@ function pages3D(): Page[] {
       name: 'Maximum projection',
       group: '3D',
       hint: hint3D,
+      prepare: () => prepareBody(256),
       configure: (c) => {
         scene3D(c, (s) => volumeMaximum(s, 256).title(t('Highest value along each ray')));
       },
@@ -1007,6 +1017,7 @@ function pages3D(): Page[] {
       name: 'Surface of equal value',
       group: '3D',
       hint: hintVolume,
+      prepare: () => prepareBody(256),
       configure: (c) => {
         scene3D(c, (s) => volumeSurface(s, 256).title(t('Surface of equal value')));
       },
@@ -1016,6 +1027,7 @@ function pages3D(): Page[] {
       name: 'Through a volume',
       group: '3D',
       hint: hintVolume,
+      prepare: () => prepareBody(192),
       configure: (c) => {
         scene3D(c, (s) => volumeThrough(s, 192).title(t('Through a body')));
       },
@@ -1025,6 +1037,7 @@ function pages3D(): Page[] {
       name: 'Volume from a NIfTI file',
       group: '3D',
       hint: hint3D,
+      prepare: () => prepareBody(192),
       configure: (c) => {
         scene3D(c, (s) => s.title(t('Reading the NIfTI file')));
       },
@@ -1087,15 +1100,33 @@ function pages3D(): Page[] {
       name: 'Model of 1 million triangles',
       group: '3D',
       hint: hint3D,
+      // The knot from the example worker, then its model and its mesh in tasks of their own: a million triangles
+      // would otherwise hold the page for a quarter of a second when the chart first draws.
+      prepare: async () => {
+        await prepareKnot();
+        if (!knotMesh) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          const model = createKnot();
+          knotMesh = model.toValueMesh(
+            model.positions.map((point) => point.z),
+            Colormap.builtIn('viridis'),
+            new DoubleRange(-1.4, 1.4),
+            { gloss: 0.4, sharpness: 48 },
+            t('Height in m'),
+          );
+        }
+      },
       configure: (c) => {
         const model = createKnot();
-        const mesh = model.toValueMesh(
-          model.positions.map((point) => point.z),
-          Colormap.builtIn('viridis'),
-          new DoubleRange(-1.4, 1.4),
-          { gloss: 0.4, sharpness: 48 },
-          t('Height in m'),
-        );
+        const mesh =
+          knotMesh ??
+          model.toValueMesh(
+            model.positions.map((point) => point.z),
+            Colormap.builtIn('viridis'),
+            new DoubleRange(-1.4, 1.4),
+            { gloss: 0.4, sharpness: 48 },
+            t('Height in m'),
+          );
         scene3D(c, (s) => model.addToScale(s.title(t('Knot of tube, colored by height')), mesh, 'm'));
       },
     },
@@ -1227,6 +1258,7 @@ function pages3D(): Page[] {
       name: 'Height lines',
       group: '3D',
       hint: hint3D,
+      prepare: () => prepareField(512),
       configure: (c) => {
         scene3D(c, (s) =>
           s
@@ -1318,6 +1350,7 @@ function pages3D(): Page[] {
       name: 'Surface 4096 × 4096',
       group: '3D',
       hint: hint3D,
+      prepare: () => prepareField(4096),
       configure: (c) => {
         scene3D(c, (s) =>
           s

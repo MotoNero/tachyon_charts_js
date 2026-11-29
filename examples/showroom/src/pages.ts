@@ -49,7 +49,6 @@ import {
   DoubleRange,
   DataSource,
   ScatterSeries,
-  SeededRandom,
   TimeGapMap,
   TooltipModifier,
   FifoDataSource,
@@ -106,6 +105,7 @@ import {
   pieValues,
   pieNames,
   type PageEntry,
+  exampleData,
   lazyPages,
 } from './page-kit';
 
@@ -2276,31 +2276,21 @@ function contour(): Page {
 // Five million points in four clusters, as PointCloudData of the .NET samples: a density map of the counts per pixel,
 // which turns into markers when a zoom leaves less than one point per pixel.
 function scatterDensity(): Page {
+  const count = 5_000_000;
+  let points: { x: Float64Array; y: Float64Array } | undefined;
   return {
     id: 'scatter-density',
     name: 'Scatter density',
     group: 'Rasters',
     hint: 'Wheel: zoom | Drag: pan | Double click: all',
+    // Five million points of four clusters come from the example worker, once.
+    prepare: async () => {
+      points ??= await exampleData('clusters', count);
+    },
     configure: (c) => {
-      const count = 5_000_000;
       const cloud = new DataSource(count);
-      const clusters = [
-        [3, 3, 0.9],
-        [7, 6.5, 0.6],
-        [2.5, 7.5, 0.35],
-        [5, 5, 2.2],
-      ] as const;
-      const random = new SeededRandom(1);
-      const bell = (): number => {
-        let sum = -6;
-        for (let i = 0; i < 12; i++) {
-          sum += random.nextDouble();
-        }
-        return sum;
-      };
-      for (let i = 0; i < count; i++) {
-        const [cx, cy, spread] = clusters[random.nextInt(4)] as readonly [number, number, number];
-        cloud.append(cx + bell() * spread, cy + bell() * spread);
+      if (points) {
+        cloud.append(points.x, points.y);
       }
       return c
         .title(t('5 million points: zoom in for markers'))

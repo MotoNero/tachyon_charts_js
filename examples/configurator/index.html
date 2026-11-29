@@ -7,12 +7,23 @@
     <link id="icon" rel="icon" />
     <style>
       :root {
+        color-scheme: dark;
         --bg: #0e1116;
         --panel: #151a22;
         --line: #252c38;
         --text: #c8d0dc;
         --muted: #7d8899;
         --accent: #50aaf0;
+        --scroll: #2e3644;
+        --scroll-hover: #46536a;
+      }
+      /* Thin scrollbars in the colors of the page, not the light ones of the system. */
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--scroll) transparent;
+      }
+      *:hover {
+        scrollbar-color: var(--scroll-hover) transparent;
       }
       * {
         box-sizing: border-box;

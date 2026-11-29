@@ -65,13 +65,16 @@ export class HeatmapData {
     if (values.length !== this.width * this.height) {
       throw new RangeError(`The grid takes ${String(this.width * this.height)} values, not ${String(values.length)}.`);
     }
-    const grid = Float32Array.from(values);
+    // A Float32Array copies as one block; millions of values through an iterator would hold the page for a while.
+    const grid = values instanceof Float32Array ? values.slice() : Float32Array.from(values);
     let minimum = Number.POSITIVE_INFINITY;
     let maximum = Number.NEGATIVE_INFINITY;
-    for (const value of grid) {
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- the iterator is several times slower over millions of values
+    for (let i = 0; i < grid.length; i++) {
+      const value = grid[i] as number;
       if (Number.isFinite(value)) {
-        minimum = Math.min(minimum, value);
-        maximum = Math.max(maximum, value);
+        minimum = value < minimum ? value : minimum;
+        maximum = value > maximum ? value : maximum;
       }
     }
     this.grid = grid;

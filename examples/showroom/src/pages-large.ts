@@ -12,7 +12,6 @@ import {
   BitColumn,
   BitFileWriter,
   ColumnFile,
-  ColumnFileWriter,
   ColumnLineSeries,
   ColumnRecorder,
   FileRasterSeries,
@@ -28,7 +27,7 @@ import {
 } from '@tachyon-charts/large-data';
 
 import { t } from './texts';
-import { refining, sayer, took, type Page, instrument } from './page-kit';
+import { exampleFile, inBackground, makeRoom, refining, sayer, took, type Page, instrument } from './page-kit';
 
 const largeFile = { path: 'showroom/line-250m.tcol', count: 250_000_000 };
 
@@ -50,6 +49,7 @@ async function writeSampleCsv(progress: (share: number) => void): Promise<void> 
   if ((await handle.getFile()).size >= sampleCsv.size) {
     return;
   }
+  await makeRoom(sampleCsv.size, sampleCsv.path);
   const stream = await handle.createWritable();
   await stream.write('time,value\n');
   let level = 0;
@@ -85,7 +85,9 @@ function recording(): Page {
       let recorder: ColumnRecorder | undefined;
       const chart = document.querySelector<HTMLElement & { chart: unknown }>('#chart');
       const say = sayer(hint);
-      void (async () => {
+      inBackground(async () => {
+        // A ring of up to 8 files of 16 Mi values of 8 bytes.
+        await makeRoom(8 * (1 << 24) * 8, 'showroom/recording');
         const started = await ColumnRecorder.start({
           folder: 'showroom',
           name: 'recording',
@@ -130,7 +132,7 @@ function recording(): Page {
           run.frame = requestAnimationFrame(feed);
         };
         run.frame = requestAnimationFrame(feed);
-      })();
+      }, say);
       return {
         dispose: () => {
           run.stopped = true;
@@ -151,6 +153,7 @@ async function writeBitFile(progress: (share: number) => void): Promise<void> {
   if ((await handle.getFile()).size >= 64 + bitFile.count / 8) {
     return;
   }
+  await makeRoom(bitFile.count / 8, bitFile.path);
   const writer = new BitFileWriter(writableSink(await handle.createWritable()), 0, 1e-9);
   // A clock that slows down, and the pulse.
   let level = false;
@@ -195,7 +198,7 @@ function digitalChannels(): Page {
       let file: BitColumn | undefined;
       const chart = document.querySelector<HTMLElement & { chart: unknown }>('#chart');
       const say = sayer(hint, loading);
-      void (async () => {
+      inBackground(async () => {
         await writeBitFile((share) => {
           say(t('The first visit writes a bit file of 125 MB'), share);
         });
@@ -259,7 +262,7 @@ function digitalChannels(): Page {
           });
           chart.chart = builder;
         }
-      })();
+      }, say);
       return {
         dispose: () => {
           run.stopped = true;
@@ -348,14 +351,14 @@ function lineFromACsvFile(): Page {
           });
         }
       });
-      void (async () => {
+      inBackground(async () => {
         await writeSampleCsv((share) => {
           say(t('The first visit writes a sample CSV of 200 MB'), share);
         });
         if (!stopped() && run.conversion === 0) {
           await show(await (await opfsFile(sampleCsv.path)).getFile(), 0);
         }
-      })();
+      }, say);
       return {
         dispose: () => {
           run.stopped = true;
@@ -391,18 +394,31 @@ function lineFromALargeFile(): Page {
       const chart = document.querySelector<HTMLElement & { chart: unknown }>('#chart');
       const say = sayer(hint, loading);
       const percent = (share: number): string => `${String(Math.floor(share * 100))} %`;
-      void (async () => {
+      inBackground(async () => {
         if (!(await hasLargeFile())) {
+          await makeRoom(largeFile.count * 4, largeFile.path);
           worker = new Worker(new URL('./large-file-worker.ts', import.meta.url), { type: 'module' });
           const writing = worker;
-          await new Promise<void>((resolve) => {
-            writing.addEventListener('message', (event: MessageEvent<{ progress?: number; done?: boolean }>) => {
-              if (event.data.done) {
-                resolve();
-              } else {
-                say(t('The first visit writes a test file of 1 GB'), event.data.progress ?? 0);
-              }
+          await new Promise<void>((resolve, reject) => {
+            writing.addEventListener('error', (event) => {
+              reject(new Error(event.message));
             });
+            writing.addEventListener(
+              'message',
+              (event: MessageEvent<{ progress?: number; done?: boolean; error?: string; quota?: boolean }>) => {
+                if (event.data.error !== undefined) {
+                  reject(
+                    event.data.quota
+                      ? new DOMException(event.data.error, 'QuotaExceededError')
+                      : new Error(event.data.error),
+                  );
+                } else if (event.data.done) {
+                  resolve();
+                } else {
+                  say(t('The first visit writes a test file of 1 GB'), event.data.progress ?? 0);
+                }
+              },
+            );
             writing.postMessage(largeFile);
           });
           writing.terminate();
@@ -437,7 +453,7 @@ function lineFromALargeFile(): Page {
               return series;
             });
         }
-      })();
+      }, say);
       return {
         dispose: () => {
           run.stopped = true;
@@ -457,6 +473,7 @@ async function writeRasterFile(progress: (share: number) => void): Promise<void>
   if ((await handle.getFile()).size >= 64 + width * height * 4) {
     return;
   }
+  await makeRoom(width * height * 4, rasterFile.path);
   const writer = new RasterFileWriter(writableSink(await handle.createWritable()), {
     width,
     xStart: 0,
@@ -508,7 +525,7 @@ function rasterFromALargeFile(): Page {
       let raster: LargeRaster | undefined;
       const chart = document.querySelector<HTMLElement & { chart: unknown }>('#chart');
       const say = sayer(hint, loading);
-      void (async () => {
+      inBackground(async () => {
         await writeRasterFile((share) => {
           say(t('The first visit writes a raster file of 200 MB'), share);
         });
@@ -542,7 +559,7 @@ function rasterFromALargeFile(): Page {
               return series;
             });
         }
-      })();
+      }, say);
       return {
         dispose: () => {
           run.stopped = true;
@@ -562,41 +579,9 @@ async function writePointsFile(progress: (share: number) => void): Promise<void>
   if ((await handle.getFile()).size >= 64 + pointsFile.count * 8) {
     return;
   }
-  const writer = new ColumnFileWriter(writableSink(await handle.createWritable()), { type: 'float32', columns: 2 });
-  const centers = [
-    [2, 3, 0.6],
-    [6, 7, 1.2],
-    [7.5, 2.5, 0.35],
-    [4, 5.5, 2.5],
-  ] as const;
-  let seed = 12_345;
-  const uniform = (): number => {
-    seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
-    return seed / 4_294_967_296;
-  };
-  // Normal, by Box and Muller.
-  const normal = (): number => Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform());
-  const chunk = new Float32Array(2 * (1 << 20));
-  for (let first = 0; first < pointsFile.count; first += chunk.length / 2) {
-    const size = Math.min(chunk.length / 2, pointsFile.count - first);
-    for (let i = 0; i < size; i++) {
-      const pick = uniform();
-      if (pick < 0.15) {
-        // A thin ring around the middle.
-        const angle = uniform() * Math.PI * 2;
-        const radius = 3.6 + normal() * 0.03;
-        chunk[i * 2] = 5 + radius * Math.cos(angle);
-        chunk[i * 2 + 1] = 5 + radius * Math.sin(angle);
-      } else {
-        const [x, y, spread] = centers[Math.floor(uniform() * centers.length)] ?? centers[0];
-        chunk[i * 2] = x + normal() * spread * 0.5;
-        chunk[i * 2 + 1] = y + normal() * spread * 0.5;
-      }
-    }
-    await writer.append(size * 2 === chunk.length ? chunk : chunk.subarray(0, size * 2));
-    progress((first + size) / pointsFile.count);
-  }
-  await writer.close();
+  await makeRoom(pointsFile.count * 8, pointsFile.path);
+  // The points come from the example worker, which writes them straight into the file.
+  await exampleFile('points', pointsFile.path, pointsFile.count, progress);
 }
 
 function scatterDensityFromAFile(): Page {
@@ -620,7 +605,7 @@ function scatterDensityFromAFile(): Page {
       let tiles: PointTiles | undefined;
       const chart = document.querySelector<HTMLElement & { chart: unknown }>('#chart');
       const say = sayer(hint, loading);
-      void (async () => {
+      inBackground(async () => {
         await writePointsFile((share) => {
           say(t('The first visit writes 20 million points (160 MB)'), share);
         });
@@ -654,7 +639,7 @@ function scatterDensityFromAFile(): Page {
               return series;
             });
         }
-      })();
+      }, say);
       return {
         dispose: () => {
           run.stopped = true;

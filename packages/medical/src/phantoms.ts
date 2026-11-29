@@ -19,8 +19,24 @@ const axial = new PatientOrientation(new Point3D(1, 0, 0), new Point3D(0, 1, 0))
 let head: Uint16Array | undefined;
 let thorax: Uint16Array | undefined;
 
+let preparing: Promise<void> | undefined;
+
 /** Synthetic CT volumes without patient data: a head and a chest. */
 export const MedicalPhantoms = {
+  /**
+   * Builds both volumes in a worker, so that the page stays responsive: they take a second or more. `head` and
+   * `thorax` then return at once. Without workers, such as in Node.js, it builds them here.
+   */
+  prepare(): Promise<void> {
+    if (head && thorax) {
+      return Promise.resolve();
+    }
+    preparing ??= buildInWorker().finally(() => {
+      preparing = undefined;
+    });
+    return preparing;
+  },
+
   /** A head of 256 × 256 × 192 voxels of 0.75 × 0.75 × 1 mm, in Hounsfield units, built once. */
   head(): MedicalVolume {
     head ??= createHead();
@@ -53,7 +69,37 @@ export const MedicalPhantoms = {
 };
 
 // All places in millimetres from the middle of the head; x to the left, y backwards, z upwards.
-function createHead(): Uint16Array {
+// Both volumes from the phantom worker, or built here where there are no workers.
+async function buildInWorker(): Promise<void> {
+  if (typeof Worker === 'undefined') {
+    head ??= createHead();
+    thorax ??= createThorax();
+    return;
+  }
+  const worker = new Worker(new URL('./phantom-worker-entry.js', import.meta.url), { type: 'module' });
+  try {
+    const built = await new Promise<{ head: Uint16Array; thorax: Uint16Array }>((resolve, reject) => {
+      worker.onmessage = (event: MessageEvent<{ head: Uint16Array; thorax: Uint16Array } | { error: string }>) => {
+        if ('error' in event.data) {
+          reject(new Error(event.data.error));
+        } else {
+          resolve(event.data);
+        }
+      };
+      worker.onerror = (event) => {
+        reject(new Error(event.message));
+      };
+      worker.postMessage({ head: head === undefined, thorax: thorax === undefined });
+    });
+    head ??= built.head;
+    thorax ??= built.thorax;
+  } finally {
+    worker.terminate();
+  }
+}
+
+/** The values of the head, for the phantom worker. */
+export function createHead(): Uint16Array {
   const values = new Uint16Array(headSide * headSide * headDepth);
   const middle = ((headSide - 1) * headSpacing) / 2;
   const height = ((headDepth - 1) * headSliceSpacing) / 2;
@@ -102,7 +148,8 @@ function headValue(x: number, y: number, z: number): number {
 }
 
 // x to the left, y backwards, both from the middle of the slice; z downwards from the top of the chest, in millimetres.
-function createThorax(): Uint16Array {
+/** The values of the chest, for the phantom worker. */
+export function createThorax(): Uint16Array {
   const values = new Uint16Array(thoraxWidth * thoraxHeight * thoraxDepth);
   const middleX = ((thoraxWidth - 1) * thoraxSpacing) / 2;
   const middleY = ((thoraxHeight - 1) * thoraxSpacing) / 2;

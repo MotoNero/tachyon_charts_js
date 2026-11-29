@@ -121,10 +121,10 @@ export class Surface3D {
     const transform = axis.createTransform(-1, 2);
     const sign = axis.isHorizontal ? 1 : -1;
     const values = this.data.values;
+    transform.toPixels(values, heights);
     for (let i = 0; i < values.length; i++) {
-      const value = values[i] as number;
-      const place = sign * transform.toPixel(value);
-      heights[i] = Number.isFinite(value) && Number.isFinite(place) ? place : missingHeight;
+      const place = sign * (heights[i] as number);
+      heights[i] = Number.isFinite(values[i]) && Number.isFinite(place) ? place : missingHeight;
     }
   }
 }

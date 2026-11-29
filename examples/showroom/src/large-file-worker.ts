@@ -8,8 +8,17 @@ const scope = globalThis as unknown as Worker;
 const spikes = [12_345_678, 61_000_003, 123_456_789, 187_654_321, 240_000_017];
 
 scope.addEventListener('message', (event: MessageEvent<{ path: string; count: number }>) => {
-  void (async () => {
-    const { path, count } = event.data;
+  write(event.data.path, event.data.count).catch((error: unknown) => {
+    // The page shows the problem, such as a full store, instead of waiting for ever.
+    scope.postMessage({
+      error: error instanceof Error ? error.message : String(error),
+      quota: error instanceof DOMException && error.name === 'QuotaExceededError',
+    });
+  });
+});
+
+async function write(path: string, count: number): Promise<void> {
+  {
     const handle = (await opfsFile(path, true)) as unknown as { createSyncAccessHandle(): Promise<SyncAccessHandle> };
     const writer = new ColumnFileWriter(syncHandleSink(await handle.createSyncAccessHandle()), {
       type: 'float32',
@@ -40,5 +49,5 @@ scope.addEventListener('message', (event: MessageEvent<{ path: string; count: nu
     }
     await writer.close();
     scope.postMessage({ done: true });
-  })();
-});
+  }
+}

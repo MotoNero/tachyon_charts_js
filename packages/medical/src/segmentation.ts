@@ -210,7 +210,14 @@ function findLabels(data: VolumeData): number[] {
   const seen = new Uint8Array(65536);
   const values = data.values;
   const scaled = data.slope !== 1 || data.intercept !== 0 || values instanceof Float32Array;
-  for (const stored of values) {
+  if (!scaled) {
+    // Bytes and 16-bit values are whole numbers from 0 through 65,535 already: only which occur.
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- the iterator is several times slower over millions of values
+    for (let i = 0; i < values.length; i++) {
+      seen[values[i] as number] = 1;
+    }
+  }
+  for (const stored of scaled ? values : []) {
     const value = scaled ? stored * data.slope + data.intercept : stored;
     if (!(Number.isFinite(value) && value >= 0 && value <= 65535 && value === Math.trunc(value))) {
       throw new RangeError('A label map may contain only integer values from zero through 65,535.');
@@ -250,6 +257,24 @@ function nearest(position: number, spacing: number, count: number): number {
   return Math.min(Math.max(Math.floor(voxel + 0.5), 0), count - 1);
 }
 
+// Whether a segmentation lies on exactly the voxels of a volume, with whole labels that need no slope.
+function sameGrid(target: MedicalVolume, source: MedicalSegmentation): boolean {
+  const a = target.data;
+  const b = source.data;
+  return (
+    a.width === b.width &&
+    a.height === b.height &&
+    a.depth === b.depth &&
+    !(b.values instanceof Float32Array) &&
+    b.slope === 1 &&
+    b.intercept === 0 &&
+    target.voxelSpacing.equals(source.voxelSpacing) &&
+    target.origin.equals(source.origin) &&
+    target.orientation.across.equals(source.orientation.across) &&
+    target.orientation.down.equals(source.orientation.down)
+  );
+}
+
 /** @internal The labels of a segmentation on the voxels of a volume, each voxel the label nearest to it. */
 export class AlignedSegmentation {
   readonly width: number;
@@ -267,6 +292,11 @@ export class AlignedSegmentation {
     this.labels = new Uint16Array(this.width * this.height * this.depth);
     const targetSpacing = target.voxelSpacing;
     const sourceSpacing = source.voxelSpacing;
+    if (sameGrid(target, source)) {
+      // Labels drawn on this volume: voxel for voxel, as the mapping below would give them.
+      this.labels.set(source.data.values);
+      return;
+    }
     // Both mappings are rotations and shifts, so a voxel of the target lies in the source at a start plus a step per
     // index; that saves two transforms per voxel of volumes with millions of them.
     const inSource = (x: number, y: number, z: number): Point3D =>
@@ -310,8 +340,9 @@ export class AlignedSegmentation {
   get presentLabels(): readonly number[] {
     if (!this.present) {
       const seen = new Uint8Array(65536);
-      for (const label of this.labels) {
-        seen[label] = 1;
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- the iterator is several times slower over millions of values
+      for (let i = 0; i < this.labels.length; i++) {
+        seen[this.labels[i] as number] = 1;
       }
       this.present = [];
       for (let label = 1; label < seen.length; label++) {

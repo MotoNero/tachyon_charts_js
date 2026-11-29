@@ -82,8 +82,18 @@ export class LinearAxisTransform {
     if (values.length !== pixels.length) {
       throw new RangeError('The arrays must have the same length.');
     }
+    if (this.scaling) {
+      for (let i = 0; i < values.length; i++) {
+        pixels[i] = this.toPixel(values[i] as number);
+      }
+      return;
+    }
+    // Linear: the formula of toPixelLinear without a call per value, for millions of them.
+    const pixelOrigin = this.pixelOrigin;
+    const dataOrigin = this.dataOrigin;
+    const pixelsPerUnit = this.pixelsPerUnit;
     for (let i = 0; i < values.length; i++) {
-      pixels[i] = this.toPixel(values[i] as number);
+      pixels[i] = pixelOrigin + ((values[i] as number) - dataOrigin) * pixelsPerUnit;
     }
   }
 }

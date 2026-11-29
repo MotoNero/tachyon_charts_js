@@ -102,7 +102,7 @@ let asked = 0;
 function show(entry: PageEntry): void {
   const ticket = ++asked;
   if (!('load' in entry)) {
-    showPage(entry);
+    prepareThenShow(entry, ticket);
     return;
   }
   if (title) {
@@ -111,7 +111,7 @@ function show(entry: PageEntry): void {
   entry.load().then(
     (page) => {
       if (ticket === asked) {
-        showPage(page);
+        prepareThenShow(page, ticket);
       }
     },
     (error: unknown) => {
@@ -122,11 +122,69 @@ function show(entry: PageEntry): void {
   );
 }
 
+// A page with large data prepares it away from the page first; meanwhile the chart says so and the showroom stays
+// responsive. A page chosen in the meantime wins.
+function prepareThenShow(page: Page, ticket: number): void {
+  if (!page.prepare || !chart) {
+    showPage(page);
+    return;
+  }
+  running?.dispose();
+  running = undefined;
+  // A page whose data are ready, such as on a second visit, shows at once. One that takes longer shows no chart
+  // meanwhile, so that the first frame of the chart is that of the page, and a note says what happens.
+  const note = preparingNote();
+  const waiting = setTimeout(() => {
+    if (ticket === asked) {
+      chart.chart = undefined;
+      note.textContent = t('Preparing data');
+      note.hidden = false;
+    }
+  }, 100);
+  if (title) {
+    title.textContent = t(page.name);
+  }
+  if (hint) {
+    hint.textContent = t(page.hint);
+  }
+  page.prepare().then(
+    () => {
+      clearTimeout(waiting);
+      if (ticket === asked) {
+        showPage(page);
+      }
+    },
+    (error: unknown) => {
+      clearTimeout(waiting);
+      if (ticket === asked) {
+        chart.chart = undefined;
+        note.textContent = error instanceof Error ? error.message : String(error);
+        note.hidden = false;
+      }
+    },
+  );
+}
+
+function preparingNote(): HTMLElement {
+  let note = document.getElementById('preparing');
+  if (!note) {
+    note = document.createElement('div');
+    note.id = 'preparing';
+    note.hidden = true;
+    chart?.after(note);
+  }
+  return note;
+}
+
 function showPage(page: Page): void {
   if (!chart) {
     return;
   }
   const builder = new ChartBuilder();
+  const note = document.getElementById('preparing');
+  if (note) {
+    note.hidden = true;
+  }
   running?.dispose();
   page.configure(builder, effectiveTheme());
   running = page.start?.();

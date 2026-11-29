@@ -1,5 +1,7 @@
 // Models for the 3D pages: a large knot of tube, the pattern of an antenna, a map from measurements and a pipe bend
 // from an STL file, made in code.
+import { bodyValues, knotArrays, landscapeArrays, landscapeLasBytes, type KnotArrays } from './example-data';
+import { exampleData } from './page-kit';
 import {
   AntennaPattern3D,
   Chart3DBuilder,
@@ -62,16 +64,22 @@ export function createAntenna(): AntennaPattern3D {
   return new AntennaPattern3D(azimuths, elevations, gains);
 }
 
-// A knot that winds three times around and twice through a ring.
-function knot(t: number): Point3D {
-  const radius = 2 + Math.cos(3 * t);
-  return new Point3D(radius * Math.cos(2 * t), radius * Math.sin(2 * t), Math.sin(3 * t));
-}
+const knots = new Map<string, KnotArrays>();
+const knotModels = new Map<string, ModelFileData>();
 
-function knotTangent(t: number): Point3D {
-  return knot(t + 1e-4)
-    .minus(knot(t - 1e-4))
-    .normalized();
+/**
+ * Builds the knot in the example worker, then its model in a task of its own; `createKnot` then takes it. A million
+ * triangles as points of the model take a while, which so does not add to the first frame of the chart.
+ */
+export async function prepareKnot(along = 4000, around = 125): Promise<void> {
+  const key = `${String(along)}x${String(around)}`;
+  if (!knots.has(key)) {
+    knots.set(key, await exampleData('knot', along, around));
+  }
+  if (!knotModels.has(key)) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    knotModels.set(key, createKnot(along, around));
+  }
 }
 
 /**
@@ -80,54 +88,21 @@ function knotTangent(t: number): Point3D {
  * @param around - The number of steps around the tube.
  */
 export function createKnot(along = 4000, around = 125): ModelFileData {
-  // Carry a frame along so that the tube does not twist, then spread the turn it has after one round over the whole
-  // way, so that the end meets the start without a seam.
-  const frames = new Array<Point3D>(along + 1);
-  const firstTangent = knot(1e-3).minus(knot(0)).normalized();
-  frames[0] = Point3D.cross(firstTangent, new Point3D(0, 0, 1)).normalized();
-  for (let i = 1; i <= along; i++) {
-    const tangent = knotTangent((2 * Math.PI * i) / along);
-    const previous = frames[i - 1] as Point3D;
-    frames[i] = previous.minus(tangent.times(Point3D.dot(previous, tangent))).normalized();
+  const key = `${String(along)}x${String(around)}`;
+  const model = knotModels.get(key);
+  if (model) {
+    return model;
   }
-  const start = knotTangent(0);
-  const first = frames[0];
-  const last = frames[along] as Point3D;
-  const turn = Math.atan2(Point3D.dot(Point3D.cross(first, last), start), Point3D.dot(first, last));
-  const positions = new Array<Point3D>(along * around);
-  for (let i = 0; i < along; i++) {
-    const t = (2 * Math.PI * i) / along;
-    const middle = knot(t);
-    const tangent = knotTangent(t);
-    const frame = frames[i] as Point3D;
-    const side = Point3D.cross(tangent, frame);
-    for (let j = 0; j < around; j++) {
-      const angle = (2 * Math.PI * j) / around - (turn * i) / along;
-      positions[i * around + j] = middle.plus(
-        frame
-          .times(Math.cos(angle))
-          .plus(side.times(Math.sin(angle)))
-          .times(0.42),
-      );
-    }
+  const arrays = knots.get(key) ?? knotArrays(along, around);
+  const positions = new Array<Point3D>(arrays.positions.length / 3);
+  for (let i = 0; i < positions.length; i++) {
+    positions[i] = new Point3D(
+      arrays.positions[i * 3] as number,
+      arrays.positions[i * 3 + 1] as number,
+      arrays.positions[i * 3 + 2] as number,
+    );
   }
-  const triangles = new Array<number>(along * around * 6);
-  let at = 0;
-  for (let i = 0; i < along; i++) {
-    for (let j = 0; j < around; j++) {
-      const a = i * around + j;
-      const b = i * around + ((j + 1) % around);
-      const c = ((i + 1) % along) * around + ((j + 1) % around);
-      const d = ((i + 1) % along) * around + j;
-      triangles[at++] = a;
-      triangles[at++] = b;
-      triangles[at++] = c;
-      triangles[at++] = a;
-      triangles[at++] = c;
-      triangles[at++] = d;
-    }
-  }
-  return new ModelFileData(positions, triangles);
+  return new ModelFileData(positions, Array.from(arrays.triangles));
 }
 
 // The pipe bend with flanges, made as a binary STL file and read back like one from disk.
@@ -285,34 +260,9 @@ export function pipeModel(chart: Chart3DBuilder): Chart3DBuilder {
   return chart.addScatter(new Scatter3D(points)).addPlane(new ClipPlane3D(new Point3D(0, 1, 0), -0.05));
 }
 
-/**
- * The points of a scanned landscape: hills and ripples over -1 to 1, colored by height. A fixed number of parts with a
- * random generator each, so that the points are those of the .NET version.
- */
+/** The points of a scanned landscape, as the example worker computes them (example-data.ts). */
 export function createLandscape(count: number, report: (share: number) => void = () => undefined): PointCloudArrays {
-  const x = new Float64Array(count);
-  const y = new Float64Array(count);
-  const z = new Float64Array(count);
-  const colors = new Uint8Array(count * 4);
-  const viridis = Colormap.builtIn('viridis');
-  const parts = 32;
-  for (let part = 0; part < parts; part++) {
-    const random = new SeededRandom(part);
-    const end = Math.trunc((count * (part + 1)) / parts);
-    for (let i = Math.trunc((count * part) / parts); i < end; i++) {
-      const a = random.nextDouble() * 2 - 1;
-      const b = random.nextDouble() * 2 - 1;
-      const height =
-        0.45 * Math.sin(a * 4) * Math.cos(b * 3) + 0.15 * Math.sin((a + b) * 11) + 0.02 * random.nextDouble();
-      x[i] = a;
-      y[i] = b;
-      z[i] = height;
-      const color = viridis.sample((height + 0.65) / 1.3);
-      colors.set([color.r, color.g, color.b, color.a], i * 4);
-    }
-    report((part + 1) / parts);
-  }
-  return { x, y, z, colors };
+  return landscapeArrays(count, report);
 }
 
 /** A scanned landscape of a number of points; a large one forms after the first picture. */
@@ -320,40 +270,22 @@ export function landscape(chart: Chart3DBuilder, count: number): Chart3DBuilder 
   const cloud =
     count <= PointCloud3D.previewLimit
       ? new PointCloud3D(createLandscape(count))
-      : new PointCloud3D((report) => Promise.resolve().then(() => createLandscape(count, report)));
+      : new PointCloud3D(() => exampleData('landscape', count));
   return chart.title('Scanned landscape').xAxis(-1, 1, 'x').yAxis(-1, 1, 'y').zAxis(-1, 1, 'z').addCloud(cloud);
+}
+
+const lasFiles = new Map<number, Blob>();
+
+/** Writes the landscape as a LAS file in the example worker; `landscapeLas` then takes it. */
+export async function prepareLandscapeLas(count: number): Promise<void> {
+  if (!lasFiles.has(count)) {
+    lasFiles.set(count, new Blob([await exampleData('landscapeLas', count)]));
+  }
 }
 
 /** The landscape as a LAS file of format 2 with colors of 16 bits, as a scanner writes it: millimeters from an origin. */
 export function landscapeLas(count: number): Blob {
-  const points = createLandscape(count);
-  const record = 26;
-  const offset = 227;
-  const bytes = new Uint8Array(offset + count * record);
-  const view = new DataView(bytes.buffer);
-  bytes.set([76, 65, 83, 70], 0);
-  view.setUint8(24, 1);
-  view.setUint8(25, 2);
-  view.setUint16(94, offset, true);
-  view.setUint32(96, offset, true);
-  view.setUint8(104, 2);
-  view.setUint16(105, record, true);
-  view.setUint32(107, count, true);
-  for (let i = 0; i < 3; i++) {
-    view.setFloat64(131 + i * 8, 0.001, true);
-    view.setFloat64(155 + i * 8, 0, true);
-  }
-  const colors = points.colors as Uint8Array;
-  for (let i = 0; i < count; i++) {
-    const at = offset + i * record;
-    view.setInt32(at, Math.round((points.x[i] as number) * 1000), true);
-    view.setInt32(at + 4, Math.round((points.y[i] as number) * 1000), true);
-    view.setInt32(at + 8, Math.round((points.z[i] as number) * 1000), true);
-    view.setUint16(at + 20, (colors[i * 4] as number) * 257, true);
-    view.setUint16(at + 22, (colors[i * 4 + 1] as number) * 257, true);
-    view.setUint16(at + 24, (colors[i * 4 + 2] as number) * 257, true);
-  }
-  return new Blob([bytes]);
+  return lasFiles.get(count) ?? new Blob([landscapeLasBytes(count)]);
 }
 
 /** A cloud read from a LAS file, with the progress of reading above the box. */
@@ -366,29 +298,18 @@ export function cloudFromLas(chart: Chart3DBuilder, file: Blob): Chart3DBuilder 
     .addCloud(new PointCloud3D((report) => PointFile.read(file, 'landscape.las', report)));
 }
 
-// A body with a shell, a rippled inside and two bright spots, from 0 to 1.
-function bodyAt(a: number, b: number, c: number): number {
-  const radius = Math.sqrt(a * a + b * b * 1.5 + c * c * 1.2);
-  const shell = Math.exp(-Math.pow((radius - 0.8) / 0.05, 2));
-  const inside = radius < 0.8 ? 0.25 + 0.08 * Math.sin(a * 9) * Math.sin(b * 8) * Math.sin(c * 7) : 0;
-  const spot = Math.exp(-((a - 0.3) * (a - 0.3) + (b + 0.2) * (b + 0.2) + (c - 0.1) * (c - 0.1)) / 0.02);
-  const second = 0.95 * Math.exp(-((a + 0.35) * (a + 0.35) + (b - 0.15) * (b - 0.15) + (c + 0.25) * (c + 0.25)) / 0.01);
-  return Math.min(Math.max(Math.max(Math.max(shell * 0.75, inside), Math.max(spot, second)), 0), 1);
+const bodies = new Map<number, Uint16Array<ArrayBuffer>>();
+
+/** Computes a body in the example worker; `createBody` then takes it. */
+export async function prepareBody(side: number): Promise<void> {
+  if (!bodies.has(side)) {
+    bodies.set(side, await exampleData('body', side));
+  }
 }
 
 /** A body on a raster of a side, as 16-bit values like a scanner stores them. */
 export function createBody(side: number): VolumeData {
-  const values = new Uint16Array(side * side * side);
-  for (let z = 0; z < side; z++) {
-    for (let y = 0; y < side; y++) {
-      for (let x = 0; x < side; x++) {
-        const a = (2 * x) / (side - 1) - 1;
-        const b = (2 * y) / (side - 1) - 1;
-        const c = (2 * z) / (side - 1) - 1;
-        values[z * side * side + y * side + x] = Math.trunc(bodyAt(a, b, c) * 60_000);
-      }
-    }
-  }
+  const values = bodies.get(side) ?? bodyValues(side);
   return new VolumeData(values, side, side, side);
 }
 

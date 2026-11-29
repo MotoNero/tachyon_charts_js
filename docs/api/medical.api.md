@@ -345,6 +345,7 @@ export interface MedicalOrientationMarks {
 
 // @public
 export const MedicalPhantoms: {
+    prepare(): Promise<void>;
     head(): MedicalVolume;
     thorax(): MedicalVolume;
 };

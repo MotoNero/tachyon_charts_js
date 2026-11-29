@@ -5,6 +5,9 @@ import { wallDistance, type Contours3D, type FullMaterial } from '../scene/surfa
 /** @internal The size of the uniforms of a surface: camera, eye, material, grid, origin, colors, contour, planes, cuts. */
 export const surfaceUniformSize = 256;
 
+// The rows of corners one block of indices covers.
+const indexBlockRows = 64;
+
 /** @internal The shape of a surface in the box. */
 export interface SurfaceShape {
   readonly columns: number;
@@ -39,6 +42,7 @@ export class SurfaceBuffers {
   private readonly bindGroup: GPUBindGroup;
   private readonly projectionBindGroup: GPUBindGroup | undefined;
   private readonly indexCount: number;
+  private readonly blockRows: number;
   private readonly lineIndices: GPUBuffer | undefined;
   private readonly lineBindGroup: GPUBindGroup | undefined;
   private readonly depthBindGroup: GPUBindGroup | undefined;
@@ -62,9 +66,13 @@ export class SurfaceBuffers {
     this.heights = storage(values * 4, GPUBufferUsage.STORAGE);
     this.colors = storage(colors.byteLength, GPUBufferUsage.STORAGE);
     gpu.queue.writeBuffer(this.colors, 0, colors.buffer, colors.byteOffset, colors.byteLength);
-    this.indexCount = (shape.columns - 1) * (shape.rows - 1) * 6;
+    // One block of rows serves all rows: each block draws with the place of its first corner as base vertex, which
+    // the shaders see in their vertex index. A surface of 4096 × 4096 so needs 6 MB of indices instead of 400 MB, and
+    // no second on the page to write them.
+    this.blockRows = Math.min(indexBlockRows, Math.max(shape.rows - 1, 0));
+    this.indexCount = (shape.columns - 1) * this.blockRows * 6;
     this.indices = storage(this.indexCount * 4, GPUBufferUsage.INDEX);
-    this.writeIndices(shape.columns, shape.rows);
+    this.writeIndices(shape.columns);
     this.uniforms = gpu.createBuffer({
       size: surfaceUniformSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -138,8 +146,7 @@ export class SurfaceBuffers {
   drawDepth(pass: GPURenderPassEncoder): void {
     if (this.depthBindGroup) {
       pass.setBindGroup(0, this.depthBindGroup);
-      pass.setIndexBuffer(this.indices, 'uint32', 0, this.indexCount * 4);
-      pass.drawIndexed(this.indexCount);
+      this.drawRows(pass, 1, 0);
     }
   }
 
@@ -191,8 +198,7 @@ export class SurfaceBuffers {
   /** Draws the surface. */
   draw(pass: GPURenderPassEncoder): void {
     pass.setBindGroup(0, this.bindGroup);
-    pass.setIndexBuffer(this.indices, 'uint32', 0, this.indexCount * 4);
-    pass.drawIndexed(this.indexCount);
+    this.drawRows(pass, 1, 0);
   }
 
   /** Draws the height lines on the floor and the cuts on the walls. */
@@ -206,8 +212,7 @@ export class SurfaceBuffers {
     const first = onFloor ? 0 : 1;
     const count = (onFloor ? 1 : 0) + (onWalls ? 2 : 0);
     pass.setBindGroup(0, this.projectionBindGroup);
-    pass.setIndexBuffer(this.indices, 'uint32', 0, this.indexCount * 4);
-    pass.drawIndexed(this.indexCount, count, 0, 0, first);
+    this.drawRows(pass, count, first);
   }
 
   /** Lets go of the buffers. */
@@ -235,12 +240,25 @@ export class SurfaceBuffers {
     }
   }
 
-  private writeIndices(columns: number, rows: number): void {
-    const quads = new Uint32Array((columns - 1) * 6);
-    for (let row = 0; row < rows - 1; row++) {
+  // The triangles of all rows, block by block: the indices of one block with the first corner of each as base vertex.
+  private drawRows(pass: GPURenderPassEncoder, instances: number, firstInstance: number): void {
+    if (this.blockRows === 0) {
+      return;
+    }
+    const { columns, rows } = this.shape;
+    pass.setIndexBuffer(this.indices, 'uint32', 0, this.indexCount * 4);
+    for (let row = 0; row < rows - 1; row += this.blockRows) {
+      const count = Math.min(this.blockRows, rows - 1 - row) * (columns - 1) * 6;
+      pass.drawIndexed(count, instances, 0, row * columns, firstInstance);
+    }
+  }
+
+  private writeIndices(columns: number): void {
+    const quads = new Uint32Array(this.indexCount);
+    for (let row = 0; row < this.blockRows; row++) {
       for (let column = 0; column < columns - 1; column++) {
         const corner = row * columns + column;
-        const at = column * 6;
+        const at = (row * (columns - 1) + column) * 6;
         quads[at] = corner;
         quads[at + 1] = corner + 1;
         quads[at + 2] = corner + columns;
@@ -248,7 +266,7 @@ export class SurfaceBuffers {
         quads[at + 4] = corner + columns + 1;
         quads[at + 5] = corner + columns;
       }
-      this.gpu.queue.writeBuffer(this.indices, row * quads.byteLength, quads);
     }
+    this.gpu.queue.writeBuffer(this.indices, 0, quads);
   }
 }

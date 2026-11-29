@@ -259,19 +259,59 @@ interface TreeNode {
 
 const leafSize = 8;
 
-/** @internal A tree of boxes around the triangles of a surface, so that a search only visits few of them. */
+/**
+ * @internal A tree of boxes around the triangles of a surface, so that a search only visits few of them. It forms at
+ * the first search: a model of a million triangles would hold the page for a while when it appears, though nobody may
+ * point at it.
+ */
 export class MeshTree {
-  private readonly order: Int32Array;
+  private order = new Int32Array(0);
   private readonly nodes: TreeNode[] = [];
+  private built = false;
+  // The middle of each triangle and its box, x, y and z each: computed once instead of at every level of the tree.
+  private centers = new Float64Array(0);
+  private bounds = new Float64Array(0);
 
   constructor(
     private readonly positions: readonly Point3D[],
     private readonly indices: Uint32Array,
-  ) {
-    this.order = Int32Array.from({ length: Math.trunc(indices.length / 3) }, (_, i) => i);
-    if (this.order.length > 0) {
-      this.build(0, this.order.length);
+  ) {}
+
+  private ensureBuilt(): void {
+    if (this.built) {
+      return;
     }
+    this.built = true;
+    const count = Math.trunc(this.indices.length / 3);
+    this.order = new Int32Array(count);
+    this.centers = new Float64Array(count * 3);
+    this.bounds = new Float64Array(count * 6);
+    for (let triangle = 0; triangle < count; triangle++) {
+      this.order[triangle] = triangle;
+      this.measure(triangle);
+    }
+    if (count > 0) {
+      this.build(0, count);
+    }
+    this.centers = new Float64Array(0);
+    this.bounds = new Float64Array(0);
+  }
+
+  // The middle and the box of a triangle into the arrays.
+  private measure(triangle: number): void {
+    const a = this.positions[this.indices[triangle * 3] as number] as Point3D;
+    const b = this.positions[this.indices[triangle * 3 + 1] as number] as Point3D;
+    const c = this.positions[this.indices[triangle * 3 + 2] as number] as Point3D;
+    this.centers[triangle * 3] = (a.x + b.x + c.x) / 3;
+    this.centers[triangle * 3 + 1] = (a.y + b.y + c.y) / 3;
+    this.centers[triangle * 3 + 2] = (a.z + b.z + c.z) / 3;
+    const at = triangle * 6;
+    this.bounds[at] = Math.min(a.x, b.x, c.x);
+    this.bounds[at + 1] = Math.min(a.y, b.y, c.y);
+    this.bounds[at + 2] = Math.min(a.z, b.z, c.z);
+    this.bounds[at + 3] = Math.max(a.x, b.x, c.x);
+    this.bounds[at + 4] = Math.max(a.y, b.y, c.y);
+    this.bounds[at + 5] = Math.max(a.z, b.z, c.z);
   }
 
   /** The first hit: its distance, triangle and place on it, or undefined. */
@@ -280,6 +320,7 @@ export class MeshTree {
     near: number,
     far: number,
   ): { distance: number; triangle: number; u: number; v: number } | undefined {
+    this.ensureBuilt();
     if (this.nodes.length === 0) {
       return undefined;
     }
@@ -320,11 +361,7 @@ export class MeshTree {
   }
 
   private center(triangle: number, axis: number): number {
-    const [a, b, c] = this.corners(triangle);
-    const get = (point: Point3D): number => along(axis, point.x, point.y, point.z);
-    return (
-      (get(this.positions[a] as Point3D) + get(this.positions[b] as Point3D) + get(this.positions[c] as Point3D)) / 3
-    );
+    return this.centers[triangle * 3 + axis] as number;
   }
 
   private build(first: number, count: number): number {
@@ -335,15 +372,13 @@ export class MeshTree {
     let hy = -Infinity;
     let hz = -Infinity;
     for (let i = first; i < first + count; i++) {
-      for (const corner of this.corners(this.order[i] as number)) {
-        const p = this.positions[corner] as Point3D;
-        lx = Math.min(lx, p.x);
-        ly = Math.min(ly, p.y);
-        lz = Math.min(lz, p.z);
-        hx = Math.max(hx, p.x);
-        hy = Math.max(hy, p.y);
-        hz = Math.max(hz, p.z);
-      }
+      const at = (this.order[i] as number) * 6;
+      lx = Math.min(lx, this.bounds[at] as number);
+      ly = Math.min(ly, this.bounds[at + 1] as number);
+      lz = Math.min(lz, this.bounds[at + 2] as number);
+      hx = Math.max(hx, this.bounds[at + 3] as number);
+      hy = Math.max(hy, this.bounds[at + 4] as number);
+      hz = Math.max(hz, this.bounds[at + 5] as number);
     }
     const index = this.nodes.length;
     const node: TreeNode = { low: new Point3D(lx, ly, lz), high: new Point3D(hx, hy, hz), first, count };

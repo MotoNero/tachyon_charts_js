@@ -30,6 +30,10 @@ const german: Readonly<Record<string, string>> = {
   'kept from before': 'von früher aufbewahrt',
   Refining: 'Wird verfeinert',
   'Loading data': 'Daten werden geladen',
+  'Preparing data': 'Daten werden vorbereitet',
+  'The browser has no room left for the example files: free the site data of this page in the browser settings and open it again':
+    'Der Browser hat keinen Platz mehr für die Beispieldateien: Websitedaten dieser Seite in den Browsereinstellungen freigeben und die Seite neu öffnen',
+  'The example could not load': 'Das Beispiel konnte nicht laden',
   'Time in s': 'Zeit in s',
   'Symbols at annotations': 'Symbole an Annotationen',
   'Too hot': 'Zu heiß',

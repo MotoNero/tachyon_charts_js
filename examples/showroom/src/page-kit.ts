@@ -9,6 +9,8 @@ import {
   type Axis,
   type ChartSurface,
 } from '@tachyon-charts/core';
+import type { ExampleKind, exampleGenerators } from './example-data';
+import type { ExampleFileKind } from './example-files';
 import { t } from './texts';
 export function refining(chart: ChartSurface): RefiningOverlay {
   const overlay = new RefiningOverlay(chart);
@@ -29,6 +31,58 @@ export function sayer(hint: string, loading?: LoadingOverlay): (text: string, sh
   };
 }
 
+/**
+ * Runs the work of a page that waits for files or workers. A failure shows in the page, instead of leaving it waiting
+ * for ever: a full store of the browser, a file it cannot read, a worker that fails.
+ */
+export function inBackground(work: () => Promise<void>, say: (text: string) => void): void {
+  work().catch((error: unknown) => {
+    say(problemText(error));
+  });
+}
+
+function problemText(error: unknown): string {
+  if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+    return t(
+      'The browser has no room left for the example files: free the site data of this page in the browser settings and open it again',
+    );
+  }
+  return `${t('The example could not load')}: ${error instanceof Error ? error.message : String(error)}`;
+}
+
+/**
+ * Makes room in the private files of the page before an example writes a file of a size: the other example files of
+ * the showroom are a cache that the pages write again when they need them, largest first.
+ */
+export async function makeRoom(bytes: number, keep: string): Promise<void> {
+  const { quota = 0, usage = 0 } = await navigator.storage.estimate();
+  let free = quota - usage;
+  if (free >= bytes * 1.1) {
+    return;
+  }
+  const root = await navigator.storage.getDirectory();
+  const folder = await root.getDirectoryHandle('showroom', { create: true });
+  const entries: { name: string; size: number }[] = [];
+  for await (const [name, handle] of (
+    folder as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }
+  ).entries()) {
+    if (`showroom/${name}` !== keep) {
+      entries.push({
+        name,
+        size: handle.kind === 'file' ? (await (handle as FileSystemFileHandle).getFile()).size : bytes,
+      });
+    }
+  }
+  entries.sort((a, b) => b.size - a.size);
+  for (const entry of entries) {
+    if (free >= bytes * 1.1) {
+      break;
+    }
+    await folder.removeEntry(entry.name, { recursive: true });
+    free += entry.size;
+  }
+}
+
 // How long a build took, or that it was kept from before.
 export function took(opened: { isFromCache: boolean; buildMilliseconds: number }): string {
   return opened.isFromCache ? t('kept from before') : `${String(Math.round(opened.buildMilliseconds))} ms`;
@@ -44,6 +98,11 @@ export interface Page {
   readonly name: string;
   readonly group: string;
   readonly hint: string;
+  /**
+   * Prepares the data of a large example before `configure`, away from the page (see `exampleData`); the showroom
+   * shows that it prepares meanwhile and stays responsive.
+   */
+  prepare?(): Promise<void>;
   configure(builder: ChartBuilder, theme: ThemeDocument): void;
   /** Starts what the page runs beside its chart, after `configure`. */
   start?(): PageRun;
@@ -148,4 +207,70 @@ export function lazyPages(
       return found;
     },
   }));
+}
+
+let exampleWorker: Worker | undefined;
+let nextRequest = 0;
+const waiting = new Map<
+  number,
+  { resolve: (value: unknown) => void; reject: (error: Error) => void; progress?: (share: number) => void }
+>();
+
+/**
+ * Computes the data of a large example in the example worker and hands back its arrays: hills, bodies and fields of
+ * millions of values take seconds, which on the main thread would freeze the showroom.
+ */
+export function exampleData<K extends ExampleKind>(
+  kind: K,
+  ...sizes: Parameters<(typeof exampleGenerators)[K]>
+): Promise<ReturnType<(typeof exampleGenerators)[K]>> {
+  const worker = (exampleWorker ??= startExampleWorker());
+  const id = ++nextRequest;
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
+    worker.postMessage({ id, kind, sizes });
+  });
+}
+
+/** Writes an example file in the example worker, reporting the share done; a full store fails as such. */
+export function exampleFile(
+  file: ExampleFileKind,
+  path: string,
+  count: number,
+  progress: (share: number) => void,
+): Promise<void> {
+  const worker = (exampleWorker ??= startExampleWorker());
+  const id = ++nextRequest;
+  return new Promise((resolve, reject) => {
+    waiting.set(id, {
+      resolve: () => {
+        resolve();
+      },
+      reject,
+      progress,
+    });
+    worker.postMessage({ id, file, path, count });
+  });
+}
+
+function startExampleWorker(): Worker {
+  const worker = new Worker(new URL('./example-worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (
+    event: MessageEvent<{ id: number; result?: unknown; error?: string; quota?: boolean; progress?: number }>,
+  ) => {
+    const request = waiting.get(event.data.id);
+    if (event.data.progress !== undefined) {
+      request?.progress?.(event.data.progress);
+      return;
+    }
+    waiting.delete(event.data.id);
+    if (event.data.error === undefined) {
+      request?.resolve(event.data.result);
+    } else if (event.data.quota) {
+      request?.reject(new DOMException(event.data.error, 'QuotaExceededError'));
+    } else {
+      request?.reject(new Error(event.data.error));
+    }
+  };
+  return worker;
 }
