@@ -126,7 +126,9 @@ function lastValuePage(): Page {
   // Three slow waves around 60 °C that cross now and then.
   const value = (line: number, t: number): number =>
     60 + 8 * Math.sin(t * 0.21 + line * 2.1) + 2 * Math.sin(t * 1.7 + line) + (line - 1);
-  const lines = names.map(() => new FifoDataSource(3000));
+  // 250 values a second, a minute of them: every frame of the screen brings new ones, up to 250 frames a second.
+  const perSecond = 250;
+  const lines = names.map(() => new FifoDataSource(60 * perSecond));
   // The time goes on where it stopped when the page shows again, so that the lines stay sorted.
   let written = 0;
   return {
@@ -150,20 +152,23 @@ function lastValuePage(): Page {
       c.addModifier(() => new ZoomPanModifier());
     },
     start: () => {
+      // The values come with the frames of the screen: with a timer of its own, every sixth frame of a screen of 60
+      // frames a second found nothing new, was left out, and the scrolling line jerked.
       const begin = performance.now();
       const offset = written;
-      const timer = setInterval(() => {
-        const due = offset + Math.trunc(((performance.now() - begin) / 1000) * 50);
+      let frame = requestAnimationFrame(function feed(now) {
+        const due = offset + Math.trunc(((now - begin) / 1000) * perSecond);
         for (; written < due; written++) {
-          const time = written * 0.02;
+          const time = written / perSecond;
           lines.forEach((source, line) => {
             source.append(time, value(line, time));
           });
         }
-      }, 20);
+        frame = requestAnimationFrame(feed);
+      });
       return {
         dispose: () => {
-          clearInterval(timer);
+          cancelAnimationFrame(frame);
         },
       };
     },

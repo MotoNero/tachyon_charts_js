@@ -1,6 +1,7 @@
 // Shows a cloud from pages far larger than the GPU, as PagedCloudLoader of the .NET version: a sample of every page
 // stays on the GPU, so the whole cloud is in view at once; the pages a view needs finer come into slots of a cache on
-// the GPU, the ones longest unused leave first. Pages are read from their file a few at a time while frames go on.
+// the GPU, the ones longest unused leave first. Pages are read from their file a few at a time while frames go on. When
+// every page fits the memory of the cloud, each has a place of its own, as long as it is, and none ever leaves.
 import { CloudSelection, type CloudLeaves } from '../scene/cloud-tree';
 import { Point3D, type Matrix3D } from '../scene/matrix';
 import { pageSize, type CloudPages } from '../files/cloud-pages';
@@ -14,6 +15,10 @@ import type { Renderer3D } from './renderer';
 /** @internal The points of each page that always stay on the GPU. */
 export const sampleSize = 64;
 const pagesPerPortion = 8;
+// With a place for every page nothing is pushed out, so a portion may be larger.
+const ownPagesPerPortion = 32;
+// The samples read at once: a file answers many small reads side by side far sooner than one after another.
+const samplesAtOnce = 256;
 const spotsFrom = 8_000_000;
 const pointsTo = 10_000_000;
 
@@ -31,6 +36,9 @@ export class PagedCloudLoader {
   private boxes = new Float64Array(0);
   private slotOf = new Int32Array(0);
   private pageInSlot = new Int32Array(0);
+  // The first point of each slot behind the samples; a slot is a page long, or as long as its page when each has its own.
+  private slotStart = new Int32Array(0);
+  private ownPlaces = false;
   private slotUsed = new Float64Array(0);
   private isWanted = new Uint8Array(0);
   private wanted: [number, number][] = [];
@@ -75,6 +83,9 @@ export class PagedCloudLoader {
       this.loadedPages = 0;
       this.slotOf.fill(-1);
       this.pageInSlot.fill(-1);
+      // A portion on its way is dropped, so none of its pages is on its way any more.
+      this.isWanted.fill(0);
+      this.wanted = [];
       this.map = new BoxMap(scene.xAxis, scene.yAxis, scene.zAxis);
       this.measure(this.map);
     }
@@ -125,7 +136,7 @@ export class PagedCloudLoader {
         const count = this.selection.counts[i] as number;
         const slot = this.slotOf[page] as number;
         if (slot >= 0) {
-          add(sampleTotal + slot * pageSize, count);
+          add(sampleTotal + (this.slotStart[slot] as number), count);
           this.slotUsed[slot] = this.frame;
           total += count;
           continue;
@@ -151,7 +162,8 @@ export class PagedCloudLoader {
   // Keeps the pages that want the most points, largest first; only as many as a portion loads.
   private want(count: number, page: number): void {
     const wanted = this.wanted;
-    if (wanted.length === pagesPerPortion && (wanted.at(-1) as [number, number])[0] >= count) {
+    const most = this.portion;
+    if (wanted.length === most && (wanted.at(-1) as [number, number])[0] >= count) {
       return;
     }
     let at = wanted.length;
@@ -159,9 +171,13 @@ export class PagedCloudLoader {
       at--;
     }
     wanted.splice(at, 0, [count, page]);
-    if (wanted.length > pagesPerPortion) {
+    if (wanted.length > most) {
       wanted.pop();
     }
+  }
+
+  private get portion(): number {
+    return this.ownPlaces ? ownPagesPerPortion : pagesPerPortion;
   }
 
   private create(renderer: Renderer3D): void {
@@ -177,10 +193,20 @@ export class PagedCloudLoader {
     this.boxes = new Float64Array(count * 6);
     this.isWanted = new Uint8Array(count);
     this.slotOf = new Int32Array(count).fill(-1);
-    const slots = pageSlots(pages, this.cloud.pageMemory);
+    const counts = this.leaves.count;
+    const points = counts.reduce((sum, n) => sum + n, 0);
+    // Pages are often far shorter than a slot; when all of them fit, each gets a place as long as it is.
+    this.ownPlaces = (count * sampleSize + points) * cloudStride <= this.cloud.pageMemory;
+    const slots = this.ownPlaces ? count : pageSlots(pages, this.cloud.pageMemory);
+    this.slotStart = new Int32Array(slots);
+    let start = 0;
+    for (let slot = 0; slot < slots; slot++) {
+      this.slotStart[slot] = start;
+      start += this.ownPlaces ? (counts[slot] as number) : pageSize;
+    }
     this.pageInSlot = new Int32Array(slots).fill(-1);
     this.slotUsed = new Float64Array(slots);
-    this.buffer = renderer.cloudOf(this.cloud, count * sampleSize + slots * pageSize);
+    this.buffer = renderer.cloudOf(this.cloud, count * sampleSize + start);
   }
 
   // The boxes of the pages in the space of the scene, for the choice of what is in view.
@@ -270,15 +296,18 @@ export class PagedCloudLoader {
     const block = new ArrayBuffer(count * sampleSize * cloudStride);
     const floats = new Float32Array(block);
     const bytes = new Uint8Array(block);
-    for (let page = 0; page < count; page++) {
-      const points = await pages.points(page, sampleSize);
+    for (let first = 0; first < count; first += samplesAtOnce) {
+      const last = Math.min(count, first + samplesAtOnce);
+      const read = await Promise.all(
+        Array.from({ length: last - first }, (_, i) => pages.points(first + i, sampleSize)),
+      );
       if (generation !== this.generation) {
         return;
       }
-      this.convert(points, floats, bytes, page * sampleSize);
-      if (page % 256 === 255) {
-        this.cloud.report(0.9 + (0.1 * page) / count);
-      }
+      read.forEach((points, i) => {
+        this.convert(points, floats, bytes, (first + i) * sampleSize);
+      });
+      this.cloud.report(0.9 + (0.1 * last) / count);
     }
     buffer.write(0, block);
     this.hasSamples = true;
@@ -290,13 +319,13 @@ export class PagedCloudLoader {
   private choosePages(): [number, number][] {
     const chosen: [number, number][] = [];
     for (const [, page] of this.wanted) {
-      if (chosen.length >= pagesPerPortion) {
+      if (chosen.length >= this.portion) {
         break;
       }
       if (this.isWanted[page] === 1 || (this.slotOf[page] as number) >= 0) {
         continue;
       }
-      const slot = this.freeSlot();
+      const slot = this.ownPlaces ? page : this.freeSlot();
       if (slot < 0) {
         break;
       }
@@ -321,15 +350,18 @@ export class PagedCloudLoader {
     generation: number,
   ): Promise<void> {
     const sampleTotal = this.pages.pageCount * sampleSize;
-    for (const [page, slot] of chosen) {
-      const points = await this.pages.points(page, pageSize);
+    const read = await Promise.all(chosen.map(([page]) => this.pages.points(page, pageSize)));
+    for (const [page] of chosen) {
       this.isWanted[page] = 0;
-      if (generation !== this.generation) {
-        return;
-      }
+    }
+    if (generation !== this.generation) {
+      return;
+    }
+    for (const [index, [page, slot]] of chosen.entries()) {
+      const points = read[index] as Float32Array;
       const block = new ArrayBuffer((points.length / 3) * cloudStride);
       this.convert(points, new Float32Array(block), new Uint8Array(block), 0);
-      buffer.write(sampleTotal + slot * pageSize, block);
+      buffer.write(sampleTotal + (this.slotStart[slot] as number), block);
       this.slotOf[page] = slot;
       this.loadedPages++;
     }
