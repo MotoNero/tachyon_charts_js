@@ -14,6 +14,7 @@ export {
   type DicomTransferSyntax,
 } from './dicom';
 export { NiftiImageReader, NiftiReadError, NiftiSegmentationReader } from './nifti';
+export { MedicalSampleDataset, type MedicalDownloadOptions, type MedicalDownloadProgress } from './sample-dataset';
 export {
   MedicalMeasurement,
   MedicalMeasurementLayer,

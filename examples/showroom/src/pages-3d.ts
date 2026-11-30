@@ -72,6 +72,8 @@ import {
   MedicalMprDisplay,
   MedicalObliqueSlice,
   MedicalPhantoms,
+  MedicalSampleDataset,
+  MedicalWindow,
   MedicalProfile,
   MedicalSegment,
   MedicalSegmentation,
@@ -86,6 +88,7 @@ import {
   exampleFile,
   makeRoom,
   sayer,
+  type PageChoices,
   type PageRun,
   type Page,
   instrument,
@@ -623,8 +626,94 @@ function chartRow(builders: readonly ChartBuilder[]): PageRun {
   };
 }
 
+// The volumes a medical page can show, as in the .NET version: the synthetic phantoms, always there, and two real
+// datasets, downloaded only when chosen and then kept in the browser.
+interface MedicalSource {
+  readonly name: string;
+  readonly phantom?: 'head' | 'thorax';
+  readonly dataset?: MedicalSampleDataset;
+  readonly window?: MedicalWindow | undefined;
+}
+
+const realVolumes = new Map<MedicalSampleDataset, MedicalVolume>();
+
+class MedicalDataChoice implements PageChoices {
+  private readonly sources: MedicalSource[];
+  index = 0;
+
+  constructor(startsWithThorax: boolean, thoraxWindow?: MedicalWindow) {
+    const head: MedicalSource = { name: 'Head phantom (synthetic)', phantom: 'head', window: CtWindowPresets.brain };
+    const thorax: MedicalSource = { name: 'Thorax phantom (synthetic)', phantom: 'thorax', window: thoraxWindow };
+    this.sources = [
+      startsWithThorax ? thorax : head,
+      startsWithThorax ? head : thorax,
+      { name: 'Chest CT, LIDC-IDRI (CC BY 3.0)', dataset: MedicalSampleDataset.thoraxCt, window: CtWindowPresets.lung },
+      { name: 'Head MRI, OpenNeuro ds000001 (CC0)', dataset: MedicalSampleDataset.headMri },
+    ];
+  }
+
+  get names(): readonly string[] {
+    return this.sources.map((source) => source.name);
+  }
+
+  private get source(): MedicalSource {
+    return this.sources[this.index] as MedicalSource;
+  }
+
+  get note(): string {
+    const dataset = this.source.dataset;
+    if (!dataset) {
+      return t('Synthetic: no data of any person');
+    }
+    const terms = dataset.termsUri ? ` | ${t('Terms')}: ${dataset.termsUri}` : '';
+    return `${t('Source')}: ${dataset.citation} | ${t('License')}: ${dataset.license}${terms}`;
+  }
+
+  async choose(index: number, report: (text: string) => void): Promise<void> {
+    const dataset = this.sources[index]?.dataset;
+    if (dataset && !realVolumes.has(dataset)) {
+      const volume = await dataset.load({
+        onProgress: ({ bytes, share }) => {
+          const part = share === undefined ? '' : ` (${String(Math.round(share * 100))} %)`;
+          report(`${dataset.name}: ${(bytes / 1e6).toFixed(1)} MB${part}`);
+        },
+      });
+      realVolumes.set(dataset, volume);
+    }
+    this.index = index;
+  }
+
+  /** Builds the chosen phantom, if one is chosen; a real dataset was read when chosen. */
+  prepare(): Promise<void> {
+    const phantom = this.source.phantom;
+    return phantom ? MedicalPhantoms.prepare(phantom) : Promise.resolve();
+  }
+
+  /** A display of the chosen volume with a window that suits it. */
+  display(): MedicalMprDisplay {
+    const source = this.source;
+    let volume: MedicalVolume;
+    if (source.phantom) {
+      volume = source.phantom === 'head' ? MedicalPhantoms.head() : MedicalPhantoms.thorax();
+    } else {
+      volume = realVolumes.get(source.dataset as MedicalSampleDataset) as MedicalVolume;
+    }
+    const display = new MedicalMprDisplay(volume);
+    if (source.window) {
+      display.applyPreset(source.window);
+    } else if (source.dataset) {
+      // An MRI brings no window: the tissue lies in the lower half of its values.
+      const range = volume.data.valueRange;
+      display.applyPreset(new MedicalWindow('MRI', range.min + range.length * 0.25, range.length * 0.5));
+    }
+    return display;
+  }
+}
+
 const mprHint =
   'Wheel or arrows: slices | Space: play, + and -: speed | Click: place | Drag: window and level | Keys 1, 2, 3: brain, bone, lung | Keys D, A, C, R, F: measure | Del: delete | Ctrl+Z: undo';
+
+const mprData = new MedicalDataChoice(true, CtWindowPresets.lung);
 
 function medicalMprPage(): Page {
   let display: MedicalMprDisplay | undefined;
@@ -633,11 +722,12 @@ function medicalMprPage(): Page {
     name: 'Medical MPR',
     group: 'Medical',
     hint: mprHint,
-    prepare: () => MedicalPhantoms.prepare('thorax'),
+    choices: mprData,
+    prepare: () => mprData.prepare(),
     configure: (c) => {
-      // The synthetic chest in the lung window: the volume with its planes, the three slices below.
-      display = new MedicalMprDisplay(MedicalPhantoms.thorax());
-      display.applyPreset(CtWindowPresets.lung);
+      // The chosen volume, the synthetic chest in the lung window first: the volume with its planes, the three slices
+      // below.
+      display = mprData.display();
       const shown = display;
       scene3D(c, (s) => shown.configure3D(s));
     },
@@ -650,6 +740,8 @@ function medicalMprPage(): Page {
   };
 }
 
+const analysisData = new MedicalDataChoice(false);
+
 function medicalAnalysisPage(): Page {
   let charts: ChartBuilder[] = [];
   return {
@@ -657,10 +749,10 @@ function medicalAnalysisPage(): Page {
     name: 'Medical analysis',
     group: 'Medical',
     hint: 'Drag a point of the line or the circle: profile and histogram follow | Drag elsewhere: window, the band in the histogram follows | Wheel: slices',
-    prepare: () => MedicalPhantoms.prepare('head'),
+    choices: analysisData,
+    prepare: () => analysisData.prepare(),
     configure: (c) => {
-      const display = new MedicalMprDisplay(MedicalPhantoms.head());
-      display.applyPreset(CtWindowPresets.brain);
+      const display = analysisData.display();
       const axial = display.axial;
       const width = axial.width * axial.spacing.column;
       const height = axial.height * axial.spacing.row;
@@ -694,6 +786,8 @@ function medicalAnalysisPage(): Page {
   };
 }
 
+const reformatData = new MedicalDataChoice(true);
+
 function medicalReformatPage(): Page {
   let charts: ChartBuilder[] = [];
   return {
@@ -701,10 +795,12 @@ function medicalReformatPage(): Page {
     name: 'Medical oblique and curved',
     group: 'Medical',
     hint: 'Drag an end of the line: the oblique plane follows | Drag a point of the arc: the curved section follows | Wheel on the oblique plane: move it | Key V on the oblique plane: it faces the 3D view | Drag elsewhere: window',
-    prepare: () => MedicalPhantoms.prepare('thorax'),
+    choices: reformatData,
+    prepare: () => reformatData.prepare(),
     configure: (c) => {
-      // The synthetic chest: a line across the axial slice for the oblique plane, an arc along the front of the body.
-      const display = new MedicalMprDisplay(MedicalPhantoms.thorax());
+      // The chosen volume, the synthetic chest first: a line across the axial slice for the oblique plane, an arc along
+      // the front of the body.
+      const display = reformatData.display();
       const axial = display.axial;
       const width = axial.width * axial.spacing.column;
       const height = axial.height * axial.spacing.row;

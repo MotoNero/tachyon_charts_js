@@ -101,6 +101,18 @@ export class MedicalCurvedSlice {
 }
 
 // @public
+export interface MedicalDownloadOptions {
+    readonly onProgress?: (progress: MedicalDownloadProgress) => void;
+    readonly signal?: AbortSignal;
+}
+
+// @public
+export interface MedicalDownloadProgress {
+    readonly bytes: number;
+    readonly share: number | undefined;
+}
+
+// @public
 export class MedicalHistogram {
     constructor(image: MedicalMeasuredImage, bins?: number);
     configure(chart: ChartBuilder): ChartBuilder;
@@ -364,6 +376,26 @@ export class MedicalProfile {
     get line(): MedicalMeasurement | undefined;
     set line(value: MedicalMeasurement | undefined);
     get shown(): MedicalMeasurement | undefined;
+}
+
+// @public
+export class MedicalSampleDataset {
+    static readonly all: readonly MedicalSampleDataset[];
+    readonly citation: string;
+    download(options?: MedicalDownloadOptions): Promise<void>;
+    readonly downloadUri: string;
+    static readonly headMri: MedicalSampleDataset;
+    isDownloaded(): Promise<boolean>;
+    readonly license: string;
+    readonly licenseUri: string;
+    load(options?: MedicalDownloadOptions): Promise<MedicalVolume>;
+    readonly name: string;
+    readonly sha256: string;
+    readonly size: number;
+    readonly sourceUri: string;
+    readonly termsUri: string | undefined;
+    static readonly thoraxCt: MedicalSampleDataset;
+    toString(): string;
 }
 
 // @public

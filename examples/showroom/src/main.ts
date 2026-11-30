@@ -191,6 +191,9 @@ function showPage(page: Page): void {
   chart.chart = builder;
   if (title) {
     title.textContent = t(page.name);
+    if (page.choices) {
+      title.append(choiceList(page, page.choices));
+    }
   }
   // The same chart as a description in the configurator, where its code can be taken.
   const configurator = document.getElementById('open-configurator') as HTMLAnchorElement | null;
@@ -200,7 +203,8 @@ function showPage(page: Page): void {
     configurator.href = `../configurator/index.html#${template ?? ''}`;
   }
   if (hint) {
-    hint.textContent = running?.status ? `${t(page.hint)} | ${t(running.status)}` : t(page.hint);
+    const status = [running?.status, page.choices?.note].filter((text) => text !== undefined && text !== '');
+    hint.textContent = [t(page.hint), ...status.map((text) => t(text as string))].join(' | ');
   }
   for (const [id, link] of links) {
     if (id === page.id) {
@@ -210,6 +214,40 @@ function showPage(page: Page): void {
     }
   }
   document.title = `${t(page.name)} – Tachyon Charts`;
+}
+
+// The list of the data of a page: a choice loads the data, showing the progress, and shows the page anew.
+function choiceList(page: Page, choices: NonNullable<Page['choices']>): HTMLSelectElement {
+  const list = document.createElement('select');
+  list.id = 'data-choice';
+  list.setAttribute('aria-label', t('Data'));
+  choices.names.forEach((name, index) => {
+    list.append(new Option(t(name), String(index), false, index === choices.index));
+  });
+  list.addEventListener('change', () => {
+    const ticket = ++asked;
+    const note = preparingNote();
+    list.disabled = true;
+    note.textContent = t('Preparing data');
+    note.hidden = false;
+    choices
+      .choose(Number(list.value), (text) => {
+        note.textContent = text;
+      })
+      .then(
+        () => {
+          if (ticket === asked) {
+            prepareThenShow(page, ticket);
+          }
+        },
+        (error: unknown) => {
+          list.disabled = false;
+          list.value = String(choices.index);
+          note.textContent = error instanceof Error ? error.message : String(error);
+        },
+      );
+  });
+  return list;
 }
 
 function route(): void {

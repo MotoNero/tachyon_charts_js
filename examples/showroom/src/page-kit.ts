@@ -93,6 +93,16 @@ export interface PageRun {
   readonly status?: string;
 }
 
+/** A list of data a page can show, such as phantoms and real datasets; the showroom shows it beside the title. */
+export interface PageChoices {
+  readonly names: readonly string[];
+  readonly index: number;
+  /** A line on the source and the license of what is shown. */
+  readonly note: string;
+  /** Chooses data, loading them first if needed; `report` receives lines on the progress. */
+  choose(index: number, report: (text: string) => void): Promise<void>;
+}
+
 export interface Page {
   readonly id: string;
   readonly name: string;
@@ -106,6 +116,8 @@ export interface Page {
   configure(builder: ChartBuilder, theme: ThemeDocument): void;
   /** Starts what the page runs beside its chart, after `configure`. */
   start?(): PageRun;
+  /** The data to choose from, if the page offers a choice. */
+  readonly choices?: PageChoices;
 }
 
 export const plain = 'Wheel: zoom | Drag: pan | Ctrl+drag: zoom into a rectangle | Double click: all';

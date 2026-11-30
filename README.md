@@ -415,7 +415,7 @@ showroom shows every feature on a page of its own. [Showroom and configurator](d
 | `@tachyon-charts/large-data` | Files larger than memory, workers, OPFS, HTTP ranges |
 | `@tachyon-charts/3d` | 3D charts |
 | `@tachyon-charts/geo` | Maps |
-| `@tachyon-charts/medical` | Medical images |
+| `@tachyon-charts/medical` | Medical images: DICOM, NIfTI, MPR, measurements; real CT and MRI sample datasets on demand |
 | `@tachyon-charts/icons` | Symbols at labels |
 | `@tachyon-charts/node` | PNG and SVG in Node.js |
 | `@tachyon-charts/configurator` | The configurator |

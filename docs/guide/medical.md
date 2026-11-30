@@ -102,3 +102,21 @@ display.addSegmentation(labels);
 The measurements of the three slices show as lines in the 3D chart of the volume, a click on the volume moves the place
 of all slices, and `display.cine` plays the slices of a plane as a film (Space in a slice, + and − change the speed).
 `DicomSegReader` reads binary DICOM segmentation objects with the names and colours of their segments.
+
+## Real sample datasets
+
+Besides the synthetic phantoms, `MedicalSampleDataset` offers two real volumes of public archives: a chest CT of The
+Cancer Imaging Archive (`thoraxCt`, LIDC-IDRI-0001, a DICOM series of about 35 MB, CC BY 3.0) and a head MRI of
+OpenNeuro (`headMri`, ds000001 subject 01, a NIfTI file of about 6 MB, CC0). Nothing is downloaded until `load` is
+called: it fetches the data, checks them against a SHA-256 checksum and keeps them in the storage of the browser, so
+that a second visit reads them from there. Show `license`, `citation` and, where given, `termsUri` to the user, as the
+licenses ask for attribution. The medical pages of the showroom offer both beside the phantoms.
+
+```ts
+const dataset = MedicalSampleDataset.thoraxCt;
+const volume = await dataset.load({ onProgress: ({ bytes, share }) => console.log(bytes, share) });
+const display = new MedicalMprDisplay(volume);
+display.applyPreset(CtWindowPresets.lung);
+caption.textContent = `${dataset.citation} | License: ${dataset.license}`;
+```
+

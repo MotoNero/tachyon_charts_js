@@ -17,3 +17,4 @@ tests/golden/
 docs/api/
 packages/core/src/generated/
 packages/icons/src/generated/
+packages/medical/src/generated/
