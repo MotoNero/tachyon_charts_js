@@ -14,9 +14,13 @@ import {
 } from '@tachyon-charts/core';
 import { pyramidBlockSize, type Extremes } from './column-pyramid';
 import type { WorkerColumn } from './worker-column';
+import { axisCell, axisOrigin, type CsvTable } from '@tachyon-charts/core';
 
 /** Pixel columns from this many blocks on are drawn from the pyramid alone. */
 const wholeBlocksFrom = 16;
+
+// The most rows of a CSV file, as the export of the chart allows.
+const mostCsvRows = 5_000_000;
 
 /** A line through a column a worker reads: a {@link LargeColumn} or a {@link ColumnRecorder}. */
 export class ColumnLineSeries extends ChartSeries {
@@ -75,6 +79,52 @@ export class ColumnLineSeries extends ChartSeries {
   /** {@inheritDoc @tachyon-charts/core#ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.lineColor;
+  }
+
+  /**
+   * The visible values as a table for a CSV file: x and y of each row of the column, read from the worker first; more
+   * than five million rows ask to zoom in.
+   */
+  override csvTable(): CsvTable {
+    const column = this.column;
+    const range = this.xAxis.visibleRange;
+    const origin = axisOrigin(this.xAxis);
+    const rowAt = (x: number): number => (x + origin - column.xStart) / column.xStep;
+    const first = Math.min(column.rows, Math.max(0, Math.ceil(rowAt(Math.min(range.min, range.max)))));
+    const end = Math.min(column.rows, Math.max(first, Math.floor(rowAt(Math.max(range.min, range.max))) + 1));
+    const x = axisCell(this.xAxis);
+    return {
+      columns: ['x', 'y'],
+      prepare: async () => {
+        if (end - first > mostCsvRows) {
+          throw new Error(
+            `The chart shows more than ${mostCsvRows.toLocaleString('en')} rows; zoom in to export fewer at once.`,
+          );
+        }
+        await new Promise<void>((resolve) => {
+          const done = (): boolean => column.hasRows(first, end) || column.error !== undefined;
+          if (done()) {
+            resolve();
+            return;
+          }
+          const stop = column.onChange(() => {
+            if (done()) {
+              stop();
+              resolve();
+            }
+          });
+          column.wantRows(first, end);
+        });
+      },
+      rows: (row) => {
+        for (let r = first; r < end; r++) {
+          const value = column.value(r);
+          if (value !== undefined) {
+            row([x(column.xStart + r * column.xStep), value]);
+          }
+        }
+      },
+    };
   }
 
   /** {@inheritDoc @tachyon-charts/core#ChartSeries.version} */

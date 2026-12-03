@@ -332,7 +332,11 @@ function onExport(id: string, run: (button: HTMLButtonElement) => Promise<void>)
     button.disabled = true;
     run(button)
       .catch((error: unknown) => {
+        // Such as a chart with too many rows for a CSV file: the hint says why nothing came.
         console.error(error);
+        if (hint) {
+          hint.textContent = error instanceof Error ? error.message : String(error);
+        }
       })
       .finally(() => {
         button.disabled = false;

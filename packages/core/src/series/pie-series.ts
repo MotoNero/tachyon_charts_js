@@ -19,6 +19,7 @@ import type { RenderDevice } from '../render/device';
 import { packRgba8, type Rgba8 } from '../render/types';
 import { addFringe, Mesh, type Corner } from './ribbon-series';
 import { spreadLabels } from '../layout/spread';
+import { csvTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const stepsPerTurn = 180;
@@ -208,6 +209,16 @@ export class PieSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.colorOf(0);
+  }
+
+  /** The visible data as a table for a CSV file: name, value and share of each slice. */
+  override csvTable(): CsvTable | undefined {
+    const slices = this.slices;
+    return csvTable(['name', 'value', 'share'], (row) => {
+      slices.values.forEach((value, i) => {
+        row([slices.names[i] ?? '', value, slices.total > 0 ? value / slices.total : 0]);
+      });
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

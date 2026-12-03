@@ -18,6 +18,7 @@ import type { RenderDevice } from '../render/device';
 import { packRgba8, type Rgba8 } from '../render/types';
 import { originOf } from './line-series';
 import { Mesh } from './ribbon-series';
+import { axisCell, csvTable, isVisibleOn, type CsvTable, type CsvValue } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const minimumCapacity = 64;
@@ -431,6 +432,11 @@ export class CandleSeries extends ChartSeries {
     return this.risingLook.line;
   }
 
+  /** The visible data as a table for a CSV file: time, open, high, low, close and volume. */
+  override csvTable(): CsvTable | undefined {
+    return candleTable(this.data, this.xAxis, ['x', 'open', 'high', 'low', 'close', 'volume']);
+  }
+
   /** {@inheritDoc ChartSeries.version} */
   get version(): number {
     return this.data.version + this.appearance;
@@ -596,6 +602,11 @@ export class VolumeSeries extends ChartSeries {
     return this.risingColorValue;
   }
 
+  /** The visible data as a table for a CSV file: time and volume. */
+  override csvTable(): CsvTable | undefined {
+    return candleTable(this.data, this.xAxis, ['x', 'volume']);
+  }
+
   /** {@inheritDoc ChartSeries.version} */
   get version(): number {
     return this.data.version + this.appearance;
@@ -757,4 +768,25 @@ export function volume(builder: ChartBuilder, data: CandleData, yAxis?: string):
 // The separator of thousands that goes with a decimal separator: a point beside a comma, else a comma.
 function groupSeparatorOf(decimal: string): string {
   return decimal === ',' ? '.' : ',';
+}
+
+// The visible candles as a table with the chosen of the columns x, open, high, low, close and volume.
+function candleTable(data: CandleData, xAxis: Axis, columns: readonly string[]): CsvTable {
+  const time = axisCell(xAxis);
+  return csvTable(columns, (row) => {
+    for (let i = 0; i < data.count; i++) {
+      const candle = data.at(i);
+      if (isVisibleOn(xAxis, candle.time)) {
+        const all: Record<string, CsvValue> = {
+          x: time(candle.time),
+          open: candle.open,
+          high: candle.high,
+          low: candle.low,
+          close: candle.close,
+          volume: candle.volume,
+        };
+        row(columns.map((column) => all[column] as CsvValue));
+      }
+    }
+  });
 }

@@ -9,6 +9,7 @@ import type { CommandList } from '../render/commands';
 import { packRgba8, type PixelRect, type Rgba8 } from '../render/types';
 import { addRoundedRectangle } from './bar-series';
 import { Mesh, SolidFill, type SeriesFill } from './ribbon-series';
+import { axisCell, csvTable, isVisibleOn, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 
@@ -67,6 +68,20 @@ export abstract class SampleSeries extends ChartSeries {
   set lineColor(value: Rgba8) {
     this.line = value;
     this.changes++;
+  }
+
+  /** The visible data as a table for a CSV file: the place of each group and each of its values. */
+  override csvTable(): CsvTable | undefined {
+    const place = axisCell(this.xAxis);
+    return csvTable(['x', 'value'], (row) => {
+      this.sampleValues.forEach((values, group) => {
+        if (isVisibleOn(this.xAxis, group)) {
+          for (const value of values) {
+            row([place(group), value]);
+          }
+        }
+      });
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

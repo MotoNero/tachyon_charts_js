@@ -16,6 +16,7 @@ import {
   type SelectionArea,
 } from '../hit-testing/hit-test';
 import { originOf } from './line-series';
+import { csvTable, pointTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 
@@ -333,6 +334,11 @@ export class AreaSeries extends RibbonSeries {
     return this.areaFill.colorAt(0, 0);
   }
 
+  /** The visible data as a table for a CSV file: x and y. */
+  override csvTable(): CsvTable | undefined {
+    return pointTable(this.source, this.xAxis, this.yAxis);
+  }
+
   /** {@inheritDoc ChartSeries.version} */
   get version(): number {
     return this.source.version + this.appearanceVersion;
@@ -472,6 +478,15 @@ export class StackedAreaSeries extends RibbonSeries {
     this.changed();
   }
 
+  /** The visible data as a table for a CSV file: x, y and the layer, from 1 at the bottom. */
+  override csvTable(): CsvTable | undefined {
+    return csvTable(['x', 'y', 'layer'], (row) => {
+      this.layers.forEach((layer, index) => {
+        pointTable(layer, this.xAxis, this.yAxis, { column: 'layer', value: index + 1 }).rows(row);
+      });
+    });
+  }
+
   /** {@inheritDoc ChartSeries.version} */
   get version(): number {
     let sum = this.appearanceVersion;
@@ -597,6 +612,15 @@ export class BandSeries extends RibbonSeries {
   set secondAboveFill(value: SeriesFill) {
     this.secondFill = value;
     this.changed();
+  }
+
+  /** The visible data as a table for a CSV file: x, y and the curve, 1 or 2. */
+  override csvTable(): CsvTable | undefined {
+    return csvTable(['x', 'y', 'curve'], (row) => {
+      [this.first, this.second].forEach((curve, index) => {
+        pointTable(curve, this.xAxis, this.yAxis, { column: 'curve', value: index + 1 }).rows(row);
+      });
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

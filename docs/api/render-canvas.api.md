@@ -104,6 +104,9 @@ export interface CsvPoints {
 export function encodeChartVideo(chart: ChartSurface, device: RenderDevice, options?: ChartVideoOptions): Promise<Blob | undefined>;
 
 // @public
+export function readChartCsv(chart: ChartSurface): Promise<string>;
+
+// @public
 export function recordChartVideo(chart: ChartSurface, device: RenderDevice, options?: ChartVideoOptions): Promise<Blob>;
 
 // @public

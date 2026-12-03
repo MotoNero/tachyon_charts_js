@@ -8,6 +8,7 @@ import { lineGap, type CommandList } from '../render/commands';
 import type { RenderDevice } from '../render/device';
 import type { GpuBuffer } from '../render/resources';
 import { BufferUsage, type Rgba8 } from '../render/types';
+import { csvTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const mostColumns = 8192;
@@ -112,6 +113,15 @@ export class SweepData {
       this.write(list[i] as number, values, i * this.channels);
     }
     this.changes++;
+  }
+
+  /** @internal Hands the samples of a channel to `take`, the oldest first. */
+  forEachSample(channel: number, take: (time: number, value: number) => void): void {
+    const first = (this.next - this.count + this.capacity) % this.capacity;
+    for (let i = 0; i < this.count; i++) {
+      const slot = (first + i) % this.capacity;
+      take(this.times[slot] as number, this.values[slot * this.channels + channel] as number);
+    }
   }
 
   /** Forgets all samples. */
@@ -235,6 +245,15 @@ export class SweepSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.stroke;
+  }
+
+  /** The visible data as a table for a CSV file: time and value of the channel. */
+  override csvTable(): CsvTable | undefined {
+    return csvTable(['x', 'y'], (row) => {
+      this.data.forEachSample(this.channel, (time, value) => {
+        row([time, value]);
+      });
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

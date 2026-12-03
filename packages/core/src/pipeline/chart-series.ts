@@ -8,6 +8,7 @@ import type { LinearAxisTransform } from '../numerics/transform';
 import type { CommandList } from '../render/commands';
 import type { RenderDevice } from '../render/device';
 import type { PixelRect, Rgba8 } from '../render/types';
+import type { CsvTable } from './csv-table';
 
 /** Where a series draws in a frame: its pane in physical pixels and the mappings of its axes to pixels. */
 export class SeriesFrame {
@@ -220,6 +221,14 @@ export abstract class ChartSeries {
 
   /** A point by its number, X relative to the origin of a time axis; `undefined` for none. */
   readPoint(_index: number): { x: number; y: number } | undefined {
+    return undefined;
+  }
+
+  /**
+   * The data of the series as a table for a CSV file, in the visible ranges of its axes where it has a place; undefined
+   * for a series without data of its own.
+   */
+  csvTable(): CsvTable | undefined {
     return undefined;
   }
 

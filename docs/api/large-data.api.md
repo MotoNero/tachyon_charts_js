@@ -8,6 +8,7 @@ import { Axis } from '@tachyon-charts/core';
 import { ChangeIndex } from '@tachyon-charts/core';
 import { ChartSeries } from '@tachyon-charts/core';
 import { CommandList } from '@tachyon-charts/core';
+import { CsvTable } from '@tachyon-charts/core';
 import { DigitalSource } from '@tachyon-charts/core';
 import { DoubleRange as DoubleRange_2 } from '@tachyon-charts/core';
 import type { RasterReduction } from '@tachyon-charts/core';
@@ -207,6 +208,7 @@ export class ColumnLineSeries extends ChartSeries {
     get color(): Rgba8;
     set color(value: Rgba8);
     readonly column: WorkerColumn;
+    csvTable(): CsvTable;
     dataRange(axis: 'x' | 'y'): DoubleRange_2 | undefined;
     draw(commands: CommandList): void;
     get drawing(): {

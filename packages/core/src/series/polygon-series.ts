@@ -11,6 +11,7 @@ import type { RenderDevice } from '../render/device';
 import type { GpuBuffer } from '../render/resources';
 import { BufferUsage, packRgba8, type Rgba8 } from '../render/types';
 import { addFringe, Mesh } from './ribbon-series';
+import { csvTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 
@@ -95,6 +96,20 @@ export class PolygonSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.palette[0] as Rgba8;
+  }
+
+  /** The visible data as a table for a CSV file: polygon, ring (0 for the outline, then the holes) and the x and y of each corner. */
+  override csvTable(): CsvTable | undefined {
+    return csvTable(['polygon', 'ring', 'x', 'y'], (row) => {
+      this.shapes.forEach((polygon, index) => {
+        const name = polygon.name === '' ? index + 1 : polygon.name;
+        [polygon.outer, ...polygon.holes].forEach((ring, r) => {
+          for (let i = 0; i < ring.count; i++) {
+            row([name, r, ring.x[i] as number, ring.y[i] as number]);
+          }
+        });
+      });
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

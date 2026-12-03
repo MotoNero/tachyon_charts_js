@@ -23,6 +23,7 @@ import { ChartSeries, type SeriesFrame } from '../pipeline/chart-series';
 import { expandDashes } from './dash-expander';
 import { addMinMaxColumns } from './pixel-line';
 import { smoothRuns, VertexBuffer, Vertices } from './vertices';
+import { pointTable, type CsvTable } from '../pipeline/csv-table';
 
 export { VertexBuffer } from './vertices';
 
@@ -191,6 +192,11 @@ export class LineSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.lineColor;
+  }
+
+  /** The visible data as a table for a CSV file: x and y. */
+  override csvTable(): CsvTable | undefined {
+    return pointTable(this.source, this.xAxis, this.yAxis);
   }
 
   /** {@inheritDoc ChartSeries.version} */

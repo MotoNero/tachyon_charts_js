@@ -21,6 +21,7 @@ import { packRgba8, type Rgba8 } from '../render/types';
 import { ChartSeries, type SeriesFrame } from '../pipeline/chart-series';
 import { DensityRaster } from './density-raster';
 import { DataRanges, originOf, VertexBuffer } from './line-series';
+import { pointTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const largest = 3.4028234663852886e38;
@@ -213,6 +214,11 @@ export class ScatterSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.fillColor;
+  }
+
+  /** The visible data as a table for a CSV file: x and y. */
+  override csvTable(): CsvTable | undefined {
+    return pointTable(this.source, this.xAxis, this.yAxis);
   }
 
   /** {@inheritDoc ChartSeries.version} */

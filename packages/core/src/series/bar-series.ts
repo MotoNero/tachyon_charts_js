@@ -8,6 +8,7 @@ import { packRgba8, type PixelRect, type Rgba8 } from '../render/types';
 import { ChartSeries, type SeriesFrame } from '../pipeline/chart-series';
 import { valueLabelLimit, type ValueLabel } from '../pipeline/value-label';
 import { Mesh, SolidFill, type SeriesFill } from './ribbon-series';
+import { axisCell, csvTable, isVisibleOn, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const cornerSegments = 6;
@@ -201,6 +202,22 @@ export class BarSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return (this.rowFills[0] as SeriesFill).colorAt(0, 0);
+  }
+
+  /** The visible data as a table for a CSV file: the place of each bar, its value and its layer. */
+  override csvTable(): CsvTable | undefined {
+    const along = this.isHorizontal ? this.yAxis : this.xAxis;
+    const place = axisCell(along);
+    return csvTable(['x', 'value', 'layer'], (row) => {
+      this.rowValues.forEach((values, layer) => {
+        for (let i = 0; i < values.length; i++) {
+          const at = this.places?.[i] ?? i;
+          if (isVisibleOn(along, at)) {
+            row([place(at), values[i] as number, layer + 1]);
+          }
+        }
+      });
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

@@ -4,12 +4,16 @@
 import {
   DateTimeAxis,
   type ChartSurface,
+  type CsvTable,
   type RenderDevice,
   type RenderTarget,
   type ThemeDocument,
 } from '@tachyon-charts/core';
 import { SvgDevice, SvgTarget } from './svg';
 import { encodeChartVideo, type ChartVideoOptions } from './video';
+
+/** The most rows of a CSV file: more would not fit a string of the browser. */
+const mostCsvRows = 5_000_000;
 
 /** What an exported picture looks like. */
 export interface ChartExportOptions {
@@ -148,24 +152,82 @@ export interface CsvPoints {
 }
 
 /**
- * Writes the visible points of the series with points of their own as CSV: a header, then the series, X and Y of
- * each point. Numbers use a dot, so that every program reads them alike; times are written as the cursor shows them.
- * Series without points of their own, such as bars and rasters, have no rows.
+ * Writes the visible data of the chart as CSV: a header, then a row per value with the name of the series and the
+ * columns of its kind, such as x and y of lines, value and layer of bars, open, high, low and close of candles, or
+ * name and share of the slices of a pie. Numbers use a dot, so that every program reads them alike; times are written
+ * as the cursor shows them.
+ * @throws Error when the chart shows more than five million rows.
  */
 export function chartToCsv(chart: ChartSurface): string {
-  // A series with a table of its own, such as a 3D scene, writes the file itself.
+  return ownCsv(chart) ?? writeTables(tablesOf(chart));
+}
+
+/**
+ * Writes the visible data of the chart as CSV as {@link chartToCsv} does, after reading what the tables need first,
+ * such as the values of a file that a worker holds.
+ * @throws Error when the chart shows more than five million rows.
+ */
+export async function readChartCsv(chart: ChartSurface): Promise<string> {
+  const own = ownCsv(chart);
+  if (own !== undefined) {
+    return own;
+  }
+  const tables = tablesOf(chart);
+  await Promise.all(tables.map(([, table]) => table.prepare?.() ?? Promise.resolve()));
+  return writeTables(tables);
+}
+
+// A series with a table of its own, such as a 3D scene, writes the file itself.
+function ownCsv(chart: ChartSurface): string | undefined {
   for (const series of chart.series) {
     const own = (series as { toCsv?: () => string }).toCsv;
     if (typeof own === 'function') {
       return own.call(series);
     }
   }
-  const lines = ['series,x,y'];
-  for (const points of visiblePoints(chart)) {
-    const name = quote(points.name);
-    for (let i = 0; i < points.x.length; i++) {
-      lines.push(`${name},${quote(points.formatX(points.x[i] as number))},${String(points.y[i])}`);
+  return undefined;
+}
+
+function tablesOf(chart: ChartSurface): [string, CsvTable][] {
+  const tables: [string, CsvTable][] = [];
+  for (const series of chart.series) {
+    const table = series.csvTable();
+    if (table) {
+      tables.push([series.name ?? '', table]);
     }
+  }
+  return tables;
+}
+
+// The tables of the series in one file: a column for the series, then the columns of all tables in the order they
+// first appear; series with the same columns share them, the cells of other columns stay empty.
+function writeTables(tables: readonly [string, CsvTable][]): string {
+  const columns: string[] = [];
+  for (const [, table] of tables) {
+    for (const column of table.columns) {
+      if (!columns.includes(column)) {
+        columns.push(column);
+      }
+    }
+  }
+  const lines = [['series', ...columns].map(quote).join(',')];
+  for (const [name, table] of tables) {
+    const places = table.columns.map((column) => columns.indexOf(column));
+    const cells: string[] = new Array<string>(columns.length + 1);
+    table.rows((values) => {
+      if (lines.length > mostCsvRows) {
+        throw new Error(
+          `The chart shows more than ${mostCsvRows.toLocaleString('en')} rows; zoom in to export fewer at once.`,
+        );
+      }
+      cells.fill('');
+      cells[0] = quote(name);
+      values.forEach((value, i) => {
+        cells[(places[i] as number) + 1] =
+          typeof value === 'number' ? (Number.isNaN(value) ? '' : String(value)) : quote(value);
+      });
+      lines.push(cells.join(','));
+    });
   }
   return `${lines.join('\r\n')}\r\n`;
 }

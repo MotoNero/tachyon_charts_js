@@ -11,6 +11,7 @@ import type { RenderDevice } from '../render/device';
 import type { Rgba8 } from '../render/types';
 import { originOf } from './line-series';
 import { PixelLine } from './pixel-line';
+import { axisCell, csvTable, type CsvTable } from '../pipeline/csv-table';
 
 /** A digital signal drawn as levels and edges. */
 export class DigitalSeries extends ChartSeries {
@@ -81,6 +82,26 @@ export class DigitalSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.lineColor;
+  }
+
+  /** The visible data as a table for a CSV file: x and level (1 high, 0 low) at the start of the view and at each change. */
+  override csvTable(): CsvTable | undefined {
+    const source = this.source;
+    const place = axisCell(this.xAxis);
+    return csvTable(['x', 'level'], (row) => {
+      if (source.count === 0 || !(source.xStep > 0)) {
+        return;
+      }
+      const range = this.xAxis.visibleRange;
+      const origin = originOf(this.xAxis);
+      const low = Math.min(range.min, range.max) + origin;
+      const high = Math.max(range.min, range.max) + origin;
+      const first = Math.max(0, Math.ceil((low - source.xStart) / source.xStep));
+      const end = Math.min(source.count, Math.floor((high - source.xStart) / source.xStep) + 1);
+      for (let i = first; i >= 0 && i < end; i = source.nextChange(i + 1, end)) {
+        row([place(source.xStart + i * source.xStep), source.levelAt(i) ? 1 : 0]);
+      }
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

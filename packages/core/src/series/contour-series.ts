@@ -13,6 +13,7 @@ import type { GpuBuffer, GpuTexture } from '../render/resources';
 import { BufferUsage, type PixelRect, type Rgba8 } from '../render/types';
 import { Colormap } from './colormap';
 import { placeRaster, type HeatmapData } from './heatmap-series';
+import { gridTable, type CsvTable } from '../pipeline/csv-table';
 
 const defaultLevelCount = 8;
 const entryCount = 256;
@@ -194,6 +195,20 @@ export class ContourSeries extends ChartSeries {
   /** The levels of the last frame. */
   get currentLevels(): Float32Array {
     return this.levelsInUse;
+  }
+
+  /** The visible data as a table for a CSV file: the middle of each visible cell and its value. */
+  override csvTable(): CsvTable | undefined {
+    const data = this.data;
+    return gridTable(
+      data.width,
+      data.height,
+      (column, row) => data.at(column, row),
+      (column) => this.start.x + (column + 0.5) * this.step.x,
+      (row) => this.start.y + (row + 0.5) * this.step.y,
+      this.xAxis,
+      this.yAxis,
+    );
   }
 
   /** {@inheritDoc ChartSeries.version} */

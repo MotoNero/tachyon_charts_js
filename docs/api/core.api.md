@@ -119,6 +119,7 @@ export class AreaSeries extends RibbonSeries {
     set baseline(value: number);
     protected build(_frame: SeriesFrame, add: Parameters<RibbonSeries['build']>[1]): void;
     collectPoints(frame: SeriesFrame, area: SelectionArea, indices: number[]): void;
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     get fill(): SeriesFill;
     set fill(value: SeriesFill);
@@ -222,6 +223,9 @@ export class AxisBuilder {
 }
 
 // @public
+export function axisCell(axis: Axis): (value: number) => CsvValue;
+
+// @public
 export interface AxisDefinition {
     readonly breaks?: readonly DoubleRange[];
     readonly categories: readonly string[];
@@ -259,6 +263,9 @@ export class AxisDragModifier extends ChartModifier {
 
 // @public
 export type AxisKind = 'numeric' | 'dateTime' | 'log' | 'category' | 'color';
+
+// @public
+export function axisOrigin(axis: Axis): number;
 
 // @public
 export interface AxisPlacement {
@@ -310,6 +317,7 @@ export class BandSeries extends RibbonSeries {
     first: PointSource,
     second: PointSource, xAxis: Axis, yAxis: Axis);
     protected build(_frame: SeriesFrame, add: Parameters<RibbonSeries['build']>[1]): void;
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     readonly first: PointSource;
     get firstAboveFill(): SeriesFill;
@@ -332,6 +340,7 @@ export class BarSeries extends ChartSeries {
     collectValueLabels(x: DoubleRange, y: DoubleRange, labels: ValueLabel[]): void;
     get cornerRadius(): number;
     set cornerRadius(value: number);
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
     get drawnPointCount(): number;
@@ -484,6 +493,7 @@ export class CandleSeries extends ChartSeries {
     get accentColor(): Rgba8;
     get bodyWidth(): number;
     set bodyWidth(value: number);
+    csvTable(): CsvTable | undefined;
     readonly data: CandleData;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
@@ -706,6 +716,7 @@ export abstract class ChartSeries {
     collectValueLabels(x: DoubleRange, y: DoubleRange, labels: ValueLabel[]): void;
     get colorAxis(): ColorAxis | undefined;
     colorRange(): DoubleRange | undefined;
+    csvTable(): CsvTable | undefined;
     dataRange(_axis: 'x' | 'y'): DoubleRange | undefined;
     abstract draw(commands: CommandList, frame: SeriesFrame): void;
     get drawnPointCount(): number;
@@ -908,6 +919,7 @@ export class ContourSeries extends ChartSeries {
     data: HeatmapData, xAxis: Axis, yAxis: Axis, axis: ColorAxis);
     get colorAxis(): ColorAxis;
     colorRange(): DoubleRange | undefined;
+    csvTable(): CsvTable | undefined;
     get currentLevels(): Float32Array;
     readonly data: HeatmapData;
     dataRange(axis: 'x' | 'y'): DoubleRange;
@@ -978,6 +990,19 @@ export interface CrosshairTokens {
     readonly labelText?: string;
     readonly line?: string;
 }
+
+// @public
+export interface CsvTable {
+    readonly columns: readonly string[];
+    prepare?(): Promise<void>;
+    rows(row: (values: readonly CsvValue[]) => void): void;
+}
+
+// @public
+export function csvTable(columns: readonly string[], rows: (row: (values: readonly CsvValue[]) => void) => void): CsvTable;
+
+// @public
+export type CsvValue = number | string;
 
 // @public
 export interface Culture {
@@ -1182,6 +1207,7 @@ export class DigitalSeries extends ChartSeries {
     get accentColor(): Rgba8;
     get color(): Rgba8;
     set color(value: Rgba8);
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList): void;
     get drawnPointCount(): number;
@@ -1531,6 +1557,7 @@ export class GanttSeries extends ChartSeries {
     set barHeight(value: number);
     // @internal
     colorOf(task: GanttTask): Rgba8;
+    csvTable(): CsvTable | undefined;
     readonly data: GanttData;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
@@ -1632,6 +1659,7 @@ export class HeatmapSeries extends ChartSeries {
     data: HeatmapData, xAxis: Axis, yAxis: Axis, axis: ColorAxis);
     get colorAxis(): ColorAxis;
     colorRange(): DoubleRange | undefined;
+    csvTable(): CsvTable | undefined;
     readonly data: HeatmapData;
     dataRange(axis: 'x' | 'y'): DoubleRange;
     draw(commands: CommandList): void;
@@ -1910,6 +1938,7 @@ export class LineSeries extends ChartSeries {
     collectValueLabels(x: DoubleRange, y: DoubleRange, labels: ValueLabel[]): void;
     get color(): Rgba8;
     set color(value: Rgba8);
+    csvTable(): CsvTable | undefined;
     get dashPattern(): readonly number[] | undefined;
     set dashPattern(value: readonly number[] | undefined);
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
@@ -2042,6 +2071,7 @@ export abstract class MarkSeries extends ChartSeries {
     collectValueLabels(x: DoubleRange, y: DoubleRange, labels: ValueLabel[]): void;
     get color(): Rgba8;
     set color(value: Rgba8);
+    csvTable(): CsvTable | undefined;
     dispose(): void;
     draw(commands: CommandList, frame: SeriesFrame): void;
     prepare(device: RenderDevice, frame: SeriesFrame): void;
@@ -2342,6 +2372,7 @@ export class ParallelCoordinatesSeries extends ChartSeries {
     clearFilters(): void;
     get color(): Rgba8;
     set color(value: Rgba8);
+    csvTable(): CsvTable | undefined;
     dataRange(): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
     filter(column: number): DoubleRange | undefined;
@@ -2405,6 +2436,7 @@ export class PieSeries extends ChartSeries {
     get colors(): readonly Rgba8[] | undefined;
     set colors(value: readonly Rgba8[] | undefined);
     get count(): number;
+    csvTable(): CsvTable | undefined;
     get current(): PieSlices;
     dataRange(): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
@@ -2565,6 +2597,7 @@ export class PolarSeries extends ChartSeries {
     get accentColor(): Rgba8;
     get color(): Rgba8;
     set color(value: Rgba8);
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
     get fill(): SeriesFill;
@@ -2616,6 +2649,7 @@ export function polygons(builder: ChartBuilder, shapes: readonly Polygon[], conf
 export class PolygonSeries extends ChartSeries {
     constructor(polygons: readonly Polygon[], xAxis: Axis, yAxis: Axis);
     get accentColor(): Rgba8;
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
     get fillAlpha(): number;
@@ -2703,6 +2737,7 @@ export type RasterReduction = 'nearest' | 'mean' | 'maximum';
 export class RasterSeries extends ChartSeries {
     get colormap(): Colormap;
     set colormap(value: Colormap);
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList): void;
     get isInterpolated(): boolean;
@@ -2911,6 +2946,7 @@ export abstract class SampleSeries extends ChartSeries {
     protected addCorner(x: number, y: number, color: number): void;
     protected addLine(frame: SeriesFrame, left: number, right: number, top: number, bottom: number): void;
     protected abstract build(frame: SeriesFrame): void;
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
     get fill(): SeriesFill;
@@ -2979,6 +3015,7 @@ export class ScatterSeries extends ChartSeries {
     set color(value: Rgba8);
     get colorAxis(): ColorAxis | undefined;
     colorRange(): DoubleRange | undefined;
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     get densityAxis(): ColorAxis | undefined;
     set densityAxis(value: ColorAxis | undefined);
@@ -3365,6 +3402,7 @@ export class SmithSeries extends ChartSeries {
     get color(): Rgba8;
     set color(value: Rgba8);
     get count(): number;
+    csvTable(): CsvTable | undefined;
     dataRange(): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
     impedance(index: number): Complex;
@@ -3407,6 +3445,7 @@ export class SpectrogramSeries extends ChartSeries {
     data: SpectrogramData, xAxis: Axis, yAxis: Axis, axis: ColorAxis);
     get colorAxis(): ColorAxis;
     colorRange(): DoubleRange | undefined;
+    csvTable(): CsvTable | undefined;
     readonly data: SpectrogramData;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList): void;
@@ -3501,6 +3540,7 @@ export class StackedAreaSeries extends RibbonSeries {
     constructor(
     layers: readonly PointSource[], xAxis: Axis, yAxis: Axis);
     protected build(_frame: SeriesFrame, add: Parameters<RibbonSeries['build']>[1]): void;
+    csvTable(): CsvTable | undefined;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     get fills(): readonly SeriesFill[];
     set fills(value: readonly SeriesFill[]);
@@ -3564,6 +3604,8 @@ export class SweepData {
     clear(): void;
     // @internal
     collect(channel: number, columns: number, low: Float32Array, high: Float32Array): number;
+    // @internal
+    forEachSample(channel: number, take: (time: number, value: number) => void): void;
     get gapShare(): number;
     set gapShare(value: number);
     get head(): number;
@@ -3586,6 +3628,7 @@ export class SweepSeries extends ChartSeries {
     readonly channel: number;
     get color(): Rgba8;
     set color(value: Rgba8);
+    csvTable(): CsvTable | undefined;
     readonly data: SweepData;
     dataRange(): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
@@ -3640,6 +3683,7 @@ export class TernarySeries extends ChartSeries {
     get accentColor(): Rgba8;
     get color(): Rgba8;
     set color(value: Rgba8);
+    csvTable(): CsvTable | undefined;
     dataRange(): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;
     onPalette(palette: readonly Rgba8[]): void;
@@ -3944,6 +3988,7 @@ export class VolumeSeries extends ChartSeries {
     constructor(
     data: CandleData, xAxis: Axis, yAxis: Axis);
     get accentColor(): Rgba8;
+    csvTable(): CsvTable | undefined;
     readonly data: CandleData;
     dataRange(axis: 'x' | 'y'): DoubleRange | undefined;
     draw(commands: CommandList, frame: SeriesFrame): void;

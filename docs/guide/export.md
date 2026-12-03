@@ -11,7 +11,12 @@ A chart becomes a file as in the .NET version, and the display stays as it is:
 - **PNG** with the renderer of the chart, at any size and resolution, with the resolution in the file, so that a
   picture of 300 dpi prints at its size.
 - **SVG** with lines, shapes and markers as vectors and text and rasters as pictures of at least 288 dpi.
-- **CSV** of the points in the visible ranges: series, X and Y; times as the cursor shows them.
+- **CSV** of the data in the visible ranges, for every kind of chart: one header over all series, then a row per value
+  with the name of the series and the columns of its kind, such as x and y of lines, value and layer of bars, open, high,
+  low and close of candles, name and share of the slices of a pie, x, y and value of the cells of heatmaps and rasters,
+  or object, x, y, z and value of a 3D scene. Times are written as the cursor shows them, categories by their names,
+  missing values as empty cells. Lines of large files read the exact values of the visible range from their worker
+  first. More than five million rows ask to zoom in instead.
 - **Video** as WebM, sharp at its own size (1920 × 1080 and 12 Mbit/s by default, `scale` draws the chart as on a
   scaled screen): the browser encodes each frame at its exact time (VP9, else AV1), so the video plays evenly however
   long a frame takes. A video of fixed length takes `duration`, `step` moves a range or appends data before each

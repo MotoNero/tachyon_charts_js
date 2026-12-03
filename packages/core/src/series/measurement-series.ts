@@ -12,6 +12,7 @@ import { packRgba8, type Rgba8 } from '../render/types';
 import { originOf } from './line-series';
 import { Mesh } from './ribbon-series';
 import { VertexBuffer } from './vertices';
+import { pointTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 
@@ -80,6 +81,11 @@ export abstract class MarkSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.markColor;
+  }
+
+  /** The visible data as a table for a CSV file: x and y. */
+  override csvTable(): CsvTable | undefined {
+    return pointTable(this.source, this.xAxis, this.yAxis);
   }
 
   /** {@inheritDoc ChartSeries.version} */

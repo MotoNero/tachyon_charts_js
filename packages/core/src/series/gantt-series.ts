@@ -22,6 +22,7 @@ import { packRgba8, type Rgba8 } from '../render/types';
 import { addRectangle } from './candle-series';
 import { originOf } from './line-series';
 import { addFringe, Mesh } from './ribbon-series';
+import { axisCell, csvTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const milestoneRadius = 6;
@@ -329,6 +330,18 @@ export class GanttSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.palette[0] as Rgba8;
+  }
+
+  /** The visible data as a table for a CSV file: label, row, start and end of each task. */
+  override csvTable(): CsvTable | undefined {
+    const time = axisCell(this.xAxis);
+    return csvTable(['task', 'row', 'start', 'end'], (row) => {
+      const rows = this.data.rows;
+      for (let i = 0; i < this.data.count; i++) {
+        const task = this.data.at(i);
+        row([task.label ?? '', rows[task.row]?.name ?? '', time(task.start), time(task.end)]);
+      }
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

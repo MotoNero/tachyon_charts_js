@@ -8,6 +8,7 @@ import type { RenderDevice } from '../render/device';
 import type { GpuBuffer } from '../render/resources';
 import { BufferUsage, packRgba8, type Rgba8 } from '../render/types';
 import { Mesh, SolidFill, type SeriesFill } from './ribbon-series';
+import { csvTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const outerShare = 0.88;
@@ -160,6 +161,15 @@ export class PolarSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.accentColor} */
   override get accentColor(): Rgba8 {
     return this.stroke;
+  }
+
+  /** The visible data as a table for a CSV file: angle and radius. */
+  override csvTable(): CsvTable | undefined {
+    return csvTable(['angle', 'radius'], (row) => {
+      for (let i = 0; i < this.angles.length; i++) {
+        row([this.angles[i] as number, this.radii[i] as number]);
+      }
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

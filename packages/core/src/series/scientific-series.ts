@@ -7,6 +7,7 @@ import { lineGap, markerStride, type CommandList } from '../render/commands';
 import type { RenderDevice } from '../render/device';
 import type { GpuBuffer } from '../render/resources';
 import { BufferUsage, packRgba8, type Rgba8 } from '../render/types';
+import { csvTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const ternaryShare = 0.82;
@@ -114,6 +115,15 @@ export class TernarySeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.onPalette} */
   override onPalette(palette: readonly Rgba8[]): void {
     this.color = palette[0] as Rgba8;
+  }
+
+  /** The visible data as a table for a CSV file: the three parts a, b and c. */
+  override csvTable(): CsvTable | undefined {
+    return csvTable(['a', 'b', 'c'], (row) => {
+      for (let i = 0; i < this.a.length; i++) {
+        row([this.a[i] as number, this.b[i] as number, this.c[i] as number]);
+      }
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */
@@ -249,6 +259,16 @@ export class ParallelCoordinatesSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.onPalette} */
   override onPalette(palette: readonly Rgba8[]): void {
     this.color = { ...(palette[0] as Rgba8), a: this.stroke.a };
+  }
+
+  /** The visible data as a table for a CSV file: one column per measure. */
+  override csvTable(): CsvTable | undefined {
+    const columns = this.columns.map((_, i) => `measure ${String(i + 1)}`);
+    return csvTable(columns, (row) => {
+      for (let r = 0; r < this.rows; r++) {
+        row(this.columns.map((column) => column[r] as number));
+      }
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

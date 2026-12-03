@@ -370,8 +370,8 @@ export class TachyonChartElement extends HTMLElement {
    */
   async exportCsv(): Promise<string> {
     const [surface] = this.exportable();
-    const { chartToCsv } = await import('@tachyon-charts/render-canvas');
-    return chartToCsv(surface);
+    const { readChartCsv } = await import('@tachyon-charts/render-canvas');
+    return readChartCsv(surface);
   }
 
   /**

@@ -8,6 +8,7 @@ import type { CommandList, RasterReduction, RasterStyle } from '../render/comman
 import type { RenderDevice } from '../render/device';
 import type { GpuTexture } from '../render/resources';
 import type { PixelRect, Rgba8 } from '../render/types';
+import { gridTable, type CsvTable } from '../pipeline/csv-table';
 
 /** Where a grid of cells lies on the axes: the edges of its first and last cells. */
 export interface RasterExtent {
@@ -93,6 +94,25 @@ export class RasterSeries extends ChartSeries {
   set missingColor(value: Rgba8) {
     this.missing = value;
     this.changes++;
+  }
+
+  /** The visible data as a table for a CSV file: the middle of each visible cell and its value, row 0 at the bottom. */
+  override csvTable(): CsvTable | undefined {
+    const extent = this.extent;
+    if (!extent) {
+      return undefined;
+    }
+    const width = (extent.right - extent.left) / this.columns;
+    const height = (extent.top - extent.bottom) / this.rows;
+    return gridTable(
+      this.columns,
+      this.rows,
+      (column, row) => this.values[row * this.columns + column] as number,
+      (column) => extent.left + (column + 0.5) * width,
+      (row) => extent.bottom + (row + 0.5) * height,
+      this.xAxis,
+      this.yAxis,
+    );
   }
 
   /** {@inheritDoc ChartSeries.version} */

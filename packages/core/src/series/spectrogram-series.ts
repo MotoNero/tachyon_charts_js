@@ -10,6 +10,7 @@ import type { GpuTexture } from '../render/resources';
 import type { PixelRect } from '../render/types';
 import type { Colormap } from './colormap';
 import { placeRaster } from './heatmap-series';
+import { axisCell, csvTable, isVisibleOn, type CsvTable } from '../pipeline/csv-table';
 
 /** A ring of rows of equal length: every new row replaces the oldest. */
 export class SpectrogramData {
@@ -210,6 +211,22 @@ export class SpectrogramSeries extends ChartSeries {
   set isAnchoredToNewest(value: boolean) {
     this.anchored = value;
     this.layoutChanges++;
+  }
+
+  /** The visible data as a table for a CSV file: the middle of each visible column, the number of the row since the start and the value. */
+  override csvTable(): CsvTable | undefined {
+    const data = this.data;
+    const x = axisCell(this.xAxis);
+    return csvTable(['x', 'row', 'value'], (row) => {
+      for (let r = Math.max(data.totalRows - data.rows, 0); r < data.totalRows; r++) {
+        for (let c = 0; c < data.columns; c++) {
+          const middle = this.xStart + (c + 0.5) * this.xStep;
+          if (isVisibleOn(this.xAxis, middle)) {
+            row([x(middle), r, data.read(r, c)]);
+          }
+        }
+      }
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */

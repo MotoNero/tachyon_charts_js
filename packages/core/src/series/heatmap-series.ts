@@ -11,6 +11,7 @@ import type { RenderDevice } from '../render/device';
 import type { GpuTexture } from '../render/resources';
 import type { PixelRect } from '../render/types';
 import type { Colormap } from './colormap';
+import { gridTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 
@@ -268,6 +269,24 @@ export class HeatmapSeries extends ChartSeries {
   set yEdges(value: readonly number[] | undefined) {
     this.edges = { ...this.edges, y: checkEdges(value, this.data.height) };
     this.layoutChanges++;
+  }
+
+  /** The visible data as a table for a CSV file: the middle of each visible cell and its value. */
+  override csvTable(): CsvTable | undefined {
+    const data = this.data;
+    const middle =
+      (edges: readonly number[] | undefined, start: number, step: number) =>
+      (i: number): number =>
+        edges ? ((edges[i] as number) + (edges[i + 1] as number)) / 2 : start + (i + 0.5) * step;
+    return gridTable(
+      data.width,
+      data.height,
+      (column, row) => data.at(column, row),
+      middle(this.xEdges, this.xStart, this.xStep),
+      middle(this.yEdges, this.yStart, this.yStep),
+      this.xAxis,
+      this.yAxis,
+    );
   }
 
   /** {@inheritDoc ChartSeries.version} */

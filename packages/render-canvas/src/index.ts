@@ -5,6 +5,7 @@ export { Canvas2dDevice, createCanvas2dDevice } from './device';
 export { createCanvas2dWorkerDevice, type Canvas2dWorkerDeviceOptions } from './worker-device';
 export {
   chartToCsv,
+  readChartCsv,
   chartToPng,
   chartToSvg,
   recordChartVideo,

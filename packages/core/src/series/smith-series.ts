@@ -7,6 +7,7 @@ import { lineGap, type CommandList } from '../render/commands';
 import type { RenderDevice } from '../render/device';
 import type { GpuBuffer } from '../render/resources';
 import { BufferUsage, type Rgba8 } from '../render/types';
+import { csvTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
 const outerShare = 0.9;
@@ -156,6 +157,15 @@ export class SmithSeries extends ChartSeries {
   /** {@inheritDoc ChartSeries.onPalette} */
   override onPalette(palette: readonly Rgba8[]): void {
     this.color = palette[0] as Rgba8;
+  }
+
+  /** The visible data as a table for a CSV file: resistance and reactance in ohms. */
+  override csvTable(): CsvTable | undefined {
+    return csvTable(['resistance', 'reactance'], (row) => {
+      for (let i = 0; i < this.resistance.length; i++) {
+        row([this.resistance[i] as number, this.reactance[i] as number]);
+      }
+    });
   }
 
   /** {@inheritDoc ChartSeries.version} */
