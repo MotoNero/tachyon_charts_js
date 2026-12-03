@@ -96,8 +96,9 @@ export class DigitalSeries extends ChartSeries {
       const origin = originOf(this.xAxis);
       const low = Math.min(range.min, range.max) + origin;
       const high = Math.max(range.min, range.max) + origin;
-      const first = Math.max(0, Math.ceil((low - source.xStart) / source.xStep));
-      const end = Math.min(source.count, Math.floor((high - source.xStart) / source.xStep) + 1);
+      const all = this.xAxis.isAutoRange;
+      const first = all ? 0 : Math.max(0, Math.ceil((low - source.xStart) / source.xStep));
+      const end = all ? source.count : Math.min(source.count, Math.floor((high - source.xStart) / source.xStep) + 1);
       for (let i = first; i >= 0 && i < end; i = source.nextChange(i + 1, end)) {
         row([place(source.xStart + i * source.xStep), source.levelAt(i) ? 1 : 0]);
       }

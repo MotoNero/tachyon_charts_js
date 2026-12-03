@@ -326,6 +326,30 @@ function download(content: Blob | string, extension: string, type: string): void
   }, 1000);
 }
 
+// The CSV of the page: the main chart, or, where a page hides it behind charts of its own such as "Many charts", the
+// data of all its charts in one file. Charts with the same header share it; another header starts a block of its own.
+async function pageCsv(main: TachyonChartElement): Promise<string> {
+  const charts = main.hidden
+    ? [...document.querySelectorAll<TachyonChartElement>('tachyon-chart')].filter(
+        (element) => element !== main && !element.hidden,
+      )
+    : [main];
+  const parts: string[] = [];
+  let header: string | undefined;
+  for (const element of charts) {
+    const csv = await element.exportCsv();
+    const end = csv.indexOf('\r\n');
+    const first = end < 0 ? csv : csv.slice(0, end);
+    if (first === header) {
+      parts.push(csv.slice(end + 2));
+    } else {
+      header = first;
+      parts.push(parts.length > 0 ? `\r\n${csv}` : csv);
+    }
+  }
+  return parts.join('');
+}
+
 function onExport(id: string, run: (button: HTMLButtonElement) => Promise<void>): void {
   const button = document.querySelector<HTMLButtonElement>(id);
   button?.addEventListener('click', () => {
@@ -356,7 +380,7 @@ if (chart) {
     download(await chart.exportSvg(size()), 'svg', 'image/svg+xml');
   });
   onExport('#export-csv', async () => {
-    download(await chart.exportCsv(), 'csv', 'text/csv');
+    download(await pageCsv(chart), 'csv', 'text/csv');
   });
   // The video keeps the shape of the chart: the chosen width, the height that fits, everything drawn sharper by the
   // factor between the video and the chart on the page.

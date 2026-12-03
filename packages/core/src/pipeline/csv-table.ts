@@ -50,6 +50,10 @@ export function axisOrigin(axis: Axis): number {
  * a time axis counts from its origin, the data do not.
  */
 export function isVisibleOn(axis: Axis, value: number): boolean {
+  // An axis with an automatic range shows all data, even before a frame has fitted it, as for a chart out of view.
+  if (axis.isAutoRange) {
+    return true;
+  }
   const range = axis.visibleRange;
   const at = axis instanceof DateTimeAxis ? value - Number(axis.origin) : value;
   return at >= Math.min(range.min, range.max) && at <= Math.max(range.min, range.max);

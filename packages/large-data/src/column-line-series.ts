@@ -90,8 +90,12 @@ export class ColumnLineSeries extends ChartSeries {
     const range = this.xAxis.visibleRange;
     const origin = axisOrigin(this.xAxis);
     const rowAt = (x: number): number => (x + origin - column.xStart) / column.xStep;
-    const first = Math.min(column.rows, Math.max(0, Math.ceil(rowAt(Math.min(range.min, range.max)))));
-    const end = Math.min(column.rows, Math.max(first, Math.floor(rowAt(Math.max(range.min, range.max))) + 1));
+    // An axis with an automatic range shows every row.
+    const all = this.xAxis.isAutoRange;
+    const first = all ? 0 : Math.min(column.rows, Math.max(0, Math.ceil(rowAt(Math.min(range.min, range.max)))));
+    const end = all
+      ? column.rows
+      : Math.min(column.rows, Math.max(first, Math.floor(rowAt(Math.max(range.min, range.max))) + 1));
     const x = axisCell(this.xAxis);
     return {
       columns: ['x', 'y'],
