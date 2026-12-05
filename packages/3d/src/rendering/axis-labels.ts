@@ -4,10 +4,12 @@ import {
   chartText,
   ChartOverlay,
   DipRect,
+  DoubleRange,
   formatGeneral,
   invariantCulture,
   roundHalfEven,
   type Axis,
+  type Colormap,
   type OverlayCanvas,
 } from '@tachyon-charts/core';
 import { boxTicks, keepApart, selectWalls, toBox, xEdge, yEdge, zEdge, type LabelEdge } from '../scene/axis-box';
@@ -65,6 +67,60 @@ class AxisText {
 
 function along(edge: LabelEdge, place: number, reach: number): Point3D {
   return edge.start.plus(edge.end.minus(edge.start).times((place + 1) / 2)).plus(edge.outward.times(reach));
+}
+
+/**
+ * @internal The scale of the colors a scene shows: of a mesh that brings one, else of the first surface, waterfall,
+ * measured map, columns, volume or cloud colored by height, with the values the ends of its colormap stand for.
+ */
+export function colorScaleOf(scene: Scene3D): ColorScale3D | undefined {
+  const own = scene.meshes.find((mesh) => mesh.colorScale)?.colorScale;
+  if (own) {
+    return own;
+  }
+  const height = scene.zAxis.title;
+  const surface = scene.surfaces[0];
+  const waterfall = scene.waterfalls[0];
+  const map = scene.maps[0];
+  const bars = scene.bars[0];
+  const volume = scene.volumes[0];
+  const cloud = scene.clouds.find((each) => each.heightColors && each.pages);
+  if (surface) {
+    return scaleOf(surface.colormap, surface.colorRange ?? surface.data.valueRange, height);
+  }
+  if (waterfall) {
+    return scaleOf(waterfall.colormap, waterfall.colorRange ?? scene.zAxis.visibleRange, height);
+  }
+  if (map && map.z.length > 0) {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const z of map.z) {
+      low = Math.min(low, z);
+      high = Math.max(high, z);
+    }
+    return scaleOf(map.colormap, new DoubleRange(low, high), height);
+  }
+  if (bars) {
+    return scaleOf(bars.colormap, bars.colorRange ?? bars.data.valueRange, height);
+  }
+  if (volume) {
+    return scaleOf(volume.colormap, volume.colorRange ?? volume.data.valueRange, undefined);
+  }
+  if (cloud?.heightColors && cloud.pages) {
+    return scaleOf(cloud.heightColors, new DoubleRange(cloud.pages.low[2], cloud.pages.high[2]), height);
+  }
+  return undefined;
+}
+
+function scaleOf(
+  colormap: Colormap,
+  range: DoubleRange | undefined,
+  title: string | undefined,
+): ColorScale3D | undefined {
+  if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) {
+    return undefined;
+  }
+  return title ? { colormap, range, title } : { colormap, range };
 }
 
 function drawScale(canvas: OverlayCanvas, scale: ColorScale3D, pane: DipRect): void {
@@ -162,6 +218,9 @@ export class AxisLabels3D extends ChartOverlay {
   private readonly y = new AxisText();
   private readonly z = new AxisText();
 
+  private scale: ColorScale3D | undefined;
+  private scaleStamp = -1;
+
   constructor(private readonly scene: Scene3D) {
     super();
   }
@@ -195,12 +254,14 @@ export class AxisLabels3D extends ChartOverlay {
       drawAntenna(canvas, antenna, pane, view, scene);
       return;
     }
-    // The first surface whose colors come from a color scale shows it.
-    for (const mesh of scene.meshes) {
-      if (mesh.colorScale) {
-        drawScale(canvas, mesh.colorScale, pane);
-        return;
-      }
+    // The first element whose colors stand for values shows their scale.
+    if (this.scaleStamp !== scene.version) {
+      this.scaleStamp = scene.version;
+      this.scale = colorScaleOf(scene);
+    }
+    const scale = this.scale;
+    if (scale) {
+      drawScale(canvas, scale, pane);
     }
   }
 

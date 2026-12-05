@@ -45,10 +45,12 @@ export class CutMarkerOverlay extends ChartOverlay {
     return new CutMarkerOverlay(feed, x, y);
   }
 
+  /** Grows when the overlay or the markers change. */
   override get version(): number {
     return super.version + this.feed.version;
   }
 
+  /** Draws the markers. */
   override draw(canvas: OverlayCanvas): void {
     for (const marker of this.feed.markers) {
       const x = canvas.positionOf(this.xAxis, marker.along);
@@ -84,6 +86,7 @@ export class CutMarkerModifier extends ChartModifier {
     super(CutMarkerModifier.defaultPriority);
   }
 
+  /** Takes Ctrl and a click on the chart. */
   override onPointer(input: PointerInputEvent): ModifierResult {
     if (
       input.kind === 'pressed' &&
@@ -110,6 +113,7 @@ export class CutMarkerModifier extends ChartModifier {
     return 'handled';
   }
 
+  /** Takes Delete for the newest marker. */
   override onKey(input: KeyInputEvent): ModifierResult {
     if (input.kind !== 'pressed' || input.key !== 'Delete' || this.feed.markers.length === 0) {
       return 'ignored';
@@ -119,6 +123,7 @@ export class CutMarkerModifier extends ChartModifier {
     return 'handled';
   }
 
+  /** Forgets a click that was not finished. */
   override onCaptureLost(): void {
     this.pressed = undefined;
   }
