@@ -255,6 +255,7 @@ export class AxisDragModifier extends ChartModifier {
     constructor();
     static readonly defaultPriority = 30;
     onCaptureLost(): void;
+    onlyColorAxes: boolean;
     onPointer(input: PointerInputEvent): ModifierResult;
     onWheel(input: WheelInputEvent): ModifierResult;
     scaleKey: number;

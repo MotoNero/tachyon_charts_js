@@ -271,10 +271,13 @@ function showEditor(): void {
     const input = make('input', { type: 'checkbox', checked: at >= 0 });
     input.dataset.modifier = info.id;
     input.addEventListener('change', () => {
-      if (input.checked) {
-        spec.modifiers.push({ type: info.id, parameters: {} });
-      } else {
-        spec.modifiers = spec.modifiers.filter((modifier) => modifier.type !== info.id);
+      // In a group an interaction is switched for every chart of it, so that it works in all of them, as zoom and
+      // crosshair do.
+      for (const each of linkedCharts(spec)) {
+        each.modifiers = each.modifiers.filter((modifier) => modifier.type !== info.id);
+        if (input.checked) {
+          each.modifiers.push({ type: info.id, parameters: {} });
+        }
       }
       showEditor();
       refresh();
@@ -353,6 +356,11 @@ async function show(ticket: number): Promise<void> {
   } catch (error: unknown) {
     problemView.textContent = problemText(error);
   }
+}
+
+function linkedCharts(edited: ChartSpec): ChartSpec[] {
+  const group = edited.group;
+  return group ? [edited, ...edited.charts.filter((each) => each.group === group)] : [edited];
 }
 
 function open(next: ChartSpec, id?: string): void {

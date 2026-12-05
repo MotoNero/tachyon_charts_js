@@ -67,7 +67,15 @@
       "parameters": {}
     },
     {
+      "type": "rubberband",
+      "parameters": {}
+    },
+    {
       "type": "crosshair",
+      "parameters": {}
+    },
+    {
+      "type": "measure",
       "parameters": {}
     }
   ],
@@ -145,7 +153,15 @@
           "parameters": {}
         },
         {
+          "type": "rubberband",
+          "parameters": {}
+        },
+        {
           "type": "crosshair",
+          "parameters": {}
+        },
+        {
+          "type": "measure",
           "parameters": {}
         }
       ],
@@ -223,7 +239,15 @@
           "parameters": {}
         },
         {
+          "type": "rubberband",
+          "parameters": {}
+        },
+        {
           "type": "crosshair",
+          "parameters": {}
+        },
+        {
+          "type": "measure",
           "parameters": {}
         }
       ],

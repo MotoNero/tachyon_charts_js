@@ -348,14 +348,16 @@ function linkedChartsPage(): Page {
       .addLine(source, (s) => s.thickness(1.5))
       .group('linked-charts')
       .addModifier(() => new ZoomPanModifier())
-      .addModifier(() => new CrosshairModifier());
+      .addModifier(() => new RubberBandZoomModifier())
+      .addModifier(() => new CrosshairModifier())
+      .addModifier(() => new MeasureCursorModifier());
   };
   const [first, ...others] = charts as [[string, number], ...[string, number][]];
   return {
     id: 'linked-charts',
     name: 'Group (3 charts)',
     group: 'Interactive',
-    hint: 'Zoom and crosshair apply to all three charts',
+    hint: 'Zoom and crosshair apply to all three charts | Ctrl+drag: zoom into a rectangle | Alt+drag: measure',
     configure: (c) => {
       describe(c, first[0], first[1]);
     },

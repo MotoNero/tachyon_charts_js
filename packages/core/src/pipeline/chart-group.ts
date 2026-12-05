@@ -68,6 +68,11 @@ export class ChartGroup {
     if (this.members.some((member) => member.chart === chart)) {
       return;
     }
+    // A chart that joins shows what the group shows: the range of the last change, or the fixed range of the first chart.
+    const first = this.members[0]?.axis;
+    if (this.synchronizesRange && this.range.isEmpty && first && !first.isAutoRange) {
+      this.range = first.visibleRange;
+    }
     if (this.synchronizesRange && !this.range.isEmpty) {
       shared.visibleRange = this.range;
     }

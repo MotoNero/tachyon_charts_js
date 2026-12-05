@@ -1,5 +1,6 @@
 // Navigation with pointer, wheel, gestures and keys (NavigationModifiers and KeyboardNavigationModifier of the .NET
 // version).
+import { ColorAxis } from '../axes/color-axis';
 import { DipRect, type AxisPlacement } from '../layout/chart-layout';
 import type { ChartDirection, PaneHit } from './chart-interaction';
 import { ChartModifier, type ModifierResult } from './modifier-pipeline';
@@ -238,6 +239,8 @@ const scaleSpeed = 0.01;
 export class AxisDragModifier extends ChartModifier {
   /** The priority of this modifier unless another is given. */
   static readonly defaultPriority = 30;
+  /** Whether only color bars react, not the other axes; a chart with a color bar adds such a modifier by itself. */
+  onlyColorAxes = false;
   /** The {@link InputModifiers} that make dragging scale instead of pan; shift by default. */
   scaleKey: number = InputModifiers.shift;
   /** The factor of one notch of the wheel. */
@@ -258,7 +261,7 @@ export class AxisDragModifier extends ChartModifier {
       return input.pointerId === this.pointerId ? this.continueDrag(input) : 'ignored';
     }
     const interaction = this.interaction;
-    const hit = interaction?.hitAxis(input.position);
+    const hit = this.applies(interaction?.hitAxis(input.position));
     if (input.kind !== 'pressed' || input.changedButton !== 'primary' || !interaction || !hit) {
       return 'ignored';
     }
@@ -277,7 +280,7 @@ export class AxisDragModifier extends ChartModifier {
   /** {@inheritDoc ChartModifier.onWheel} */
   override onWheel(input: WheelInputEvent): ModifierResult {
     const interaction = this.interaction;
-    const hit = interaction?.hitAxis(input.position);
+    const hit = this.applies(interaction?.hitAxis(input.position));
     if (!interaction || input.delta.y === 0 || !hit) {
       return 'ignored';
     }
@@ -289,6 +292,10 @@ export class AxisDragModifier extends ChartModifier {
   /** {@inheritDoc ChartModifier.onCaptureLost} */
   override onCaptureLost(): void {
     this.isDragging = false;
+  }
+
+  private applies(hit: AxisPlacement | undefined): AxisPlacement | undefined {
+    return hit && (!this.onlyColorAxes || hit.axis instanceof ColorAxis) ? hit : undefined;
   }
 
   private continueDrag(input: PointerInputEvent): ModifierResult {

@@ -13,6 +13,7 @@ import { DoubleRange } from '../numerics/range';
 import type { ChartSeries } from '../pipeline/chart-series';
 import { ChartSurface } from '../pipeline/chart-surface';
 import type { ChartModifier } from '../input/modifier-pipeline';
+import { AxisDragModifier } from '../input/navigation-modifiers';
 import type { ChartOverlay } from '../overlays/chart-overlay';
 import { LegendModifier, LegendOverlay, type LegendPlacement } from '../overlays/legend';
 import type { MarkerShape } from '../render/commands';
@@ -230,7 +231,17 @@ export class ChartDefinition {
     for (const overlay of this.overlays) {
       surface.addOverlay(overlay(surface));
     }
-    return { surface, modifiers: this.modifiers.map((modifier) => modifier()), groupName: this.groupName };
+    const modifiers = this.modifiers.map((modifier) => modifier());
+    // A color bar reacts to the wheel and to dragging in every chart, without being asked for.
+    if (
+      surface.panes.some((pane) => pane.axes.some((axis) => axis instanceof ColorAxis)) &&
+      !modifiers.some((modifier) => modifier instanceof AxisDragModifier)
+    ) {
+      const colorBars = new AxisDragModifier();
+      colorBars.onlyColorAxes = true;
+      modifiers.push(colorBars);
+    }
+    return { surface, modifiers, groupName: this.groupName };
   }
 
   // Turned, the Y axes lie along the bottom or top and the X axes stand in the one pane; X runs down unless inverted.

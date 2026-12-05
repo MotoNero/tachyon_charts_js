@@ -130,7 +130,8 @@ const german: Readonly<Record<string, string>> = {
   Interactive: 'Interaktiv',
   'Live chart (interactive)': 'Live-Chart (interaktiv)',
   'Group (3 charts)': 'Gruppe (3 Charts)',
-  'Zoom and crosshair apply to all three charts': 'Zoom und Fadenkreuz gelten für alle drei Charts',
+  'Zoom and crosshair apply to all three charts | Ctrl+drag: zoom into a rectangle | Alt+drag: measure':
+    'Zoom und Fadenkreuz gelten für alle drei Charts | Strg+Ziehen: in Rechteck zoomen | Alt+Ziehen: messen',
   Small: 'Klein',
   Large: 'Groß',
   Medium: 'Mittel',
