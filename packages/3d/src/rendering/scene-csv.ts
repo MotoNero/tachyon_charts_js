@@ -154,8 +154,10 @@ export function sceneToCsv(scene: Scene3D): string {
   });
   scene.pies.forEach((pie, i) => {
     // A slice has a name and a value, no place in the box.
+    const fallback = `pie ${String(i + 1)}`;
     pie.values.forEach((value, j) => {
-      lines.push(`${quoteName(pie.names[j] ?? `pie ${String(i + 1)}`)},,,,${String(value)}`);
+      const name = quoteName(pie.names[j] ?? fallback);
+      lines.push(`${name},,,,${String(value)}`);
     });
   });
   return `${lines.join('\r\n')}\r\n`;

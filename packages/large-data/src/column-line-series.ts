@@ -11,10 +11,12 @@ import {
   type RenderDevice,
   type Rgba8,
   type SeriesFrame,
+  axisCell,
+  axisOrigin,
+  type CsvTable,
 } from '@tachyon-charts/core';
 import { pyramidBlockSize, type Extremes } from './column-pyramid';
 import type { WorkerColumn } from './worker-column';
-import { axisCell, axisOrigin, type CsvTable } from '@tachyon-charts/core';
 
 /** Pixel columns from this many blocks on are drawn from the pyramid alone. */
 const wholeBlocksFrom = 16;

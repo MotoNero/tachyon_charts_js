@@ -5,6 +5,7 @@ import {
   DateTimeAxis,
   type ChartSurface,
   type CsvTable,
+  type CsvValue,
   type RenderDevice,
   type RenderTarget,
   type ThemeDocument,
@@ -223,8 +224,7 @@ function writeTables(tables: readonly [string, CsvTable][]): string {
       cells.fill('');
       cells[0] = quote(name);
       values.forEach((value, i) => {
-        cells[(places[i] as number) + 1] =
-          typeof value === 'number' ? (Number.isNaN(value) ? '' : String(value)) : quote(value);
+        cells[(places[i] as number) + 1] = cellText(value);
       });
       lines.push(cells.join(','));
     });
@@ -340,6 +340,14 @@ export async function recordChartVideo(
   await stopped;
   track.stop();
   return new Blob(chunks, { type: 'video/webm' });
+}
+
+// A cell: a number with a dot, NaN empty, a text quoted where it must be.
+function cellText(value: CsvValue): string {
+  if (typeof value !== 'number') {
+    return quote(value);
+  }
+  return Number.isNaN(value) ? '' : String(value);
 }
 
 function quote(text: string): string {

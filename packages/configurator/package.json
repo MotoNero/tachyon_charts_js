@@ -3,6 +3,25 @@
   "version": "0.1.0-dev",
   "description": "Tachyon Charts: The configurator as a web app.",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/MotoNero/tachyon_charts_js#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MotoNero/tachyon_charts_js.git",
+    "directory": "packages/configurator"
+  },
+  "bugs": {
+    "url": "https://github.com/MotoNero/tachyon_charts_js/issues"
+  },
+  "keywords": [
+    "chart",
+    "charts",
+    "webgpu",
+    "webgl",
+    "canvas",
+    "visualization",
+    "plot",
+    "big-data"
+  ],
   "type": "module",
   "sideEffects": false,
   "exports": {

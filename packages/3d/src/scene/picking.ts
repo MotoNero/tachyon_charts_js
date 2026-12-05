@@ -296,29 +296,8 @@ export class MeshTree {
    */
   buildSome(budget: number): boolean {
     const end = performance.now() + budget;
-    const count = Math.trunc(this.indices.length / 3);
-    if (this.phase === 0) {
-      if (this.measured === 0) {
-        this.order = new Int32Array(count);
-        this.centers = new Float64Array(count * 3);
-        this.bounds = new Float64Array(count * 6);
-      }
-      while (this.measured < count) {
-        const stop = Math.min(count, this.measured + 4096);
-        for (let triangle = this.measured; triangle < stop; triangle++) {
-          this.order[triangle] = triangle;
-          this.measure(triangle);
-        }
-        this.measured = stop;
-        if (this.measured < count && performance.now() > end) {
-          return false;
-        }
-      }
-      this.phase = 1;
-      if (count > 0) {
-        this.nodes.push(placeholder);
-        this.tasks.push(0, count, 0);
-      }
+    if (this.phase === 0 && !this.measureSome(end)) {
+      return false;
     }
     let done = 0;
     while (this.tasks.length > 0) {
@@ -333,6 +312,33 @@ export class MeshTree {
     this.phase = 2;
     this.centers = new Float64Array(0);
     this.bounds = new Float64Array(0);
+    return true;
+  }
+
+  // Measures triangles until the time ends; true when all are measured and the splits can begin.
+  private measureSome(end: number): boolean {
+    const count = Math.trunc(this.indices.length / 3);
+    if (this.measured === 0) {
+      this.order = new Int32Array(count);
+      this.centers = new Float64Array(count * 3);
+      this.bounds = new Float64Array(count * 6);
+    }
+    while (this.measured < count) {
+      const stop = Math.min(count, this.measured + 4096);
+      for (let triangle = this.measured; triangle < stop; triangle++) {
+        this.order[triangle] = triangle;
+        this.measure(triangle);
+      }
+      this.measured = stop;
+      if (this.measured < count && performance.now() > end) {
+        return false;
+      }
+    }
+    this.phase = 1;
+    if (count > 0) {
+      this.nodes.push(placeholder);
+      this.tasks.push(0, count, 0);
+    }
     return true;
   }
 

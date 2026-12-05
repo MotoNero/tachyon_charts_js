@@ -74,8 +74,8 @@ export class HeatmapData {
     for (let i = 0; i < grid.length; i++) {
       const value = grid[i] as number;
       if (Number.isFinite(value)) {
-        minimum = value < minimum ? value : minimum;
-        maximum = value > maximum ? value : maximum;
+        minimum = Math.min(minimum, value);
+        maximum = Math.max(maximum, value);
       }
     }
     this.grid = grid;

@@ -34,6 +34,19 @@ let quietFrames = 0;
 function tick(): void {
   frame = 0;
   timer = undefined;
+  holdRemoteDevices();
+  const drew = drawMembers() || behind.size > 0;
+  for (const device of held) {
+    device.release();
+  }
+  held.clear();
+  behind.clear();
+  quietFrames = drew ? 0 : quietFrames + 1;
+  schedule();
+}
+
+// Holds the frames of the render workers until all charts have drawn; a worker that is behind skips this frame.
+function holdRemoteDevices(): void {
   for (const member of members) {
     const device = member.device();
     if (device instanceof RemoteRenderDevice && !held.has(device) && !behind.has(device)) {
@@ -45,7 +58,11 @@ function tick(): void {
       }
     }
   }
-  let drew = behind.size > 0;
+}
+
+// Draws the charts in turn within the budget of a frame; true when any drew or waits for the next frame.
+function drawMembers(): boolean {
+  let drew = false;
   const start = performance.now();
   const count = members.length;
   let drewHere = false;
@@ -70,13 +87,7 @@ function tick(): void {
       drewHere ||= !remote;
     }
   }
-  for (const device of held) {
-    device.release();
-  }
-  held.clear();
-  behind.clear();
-  quietFrames = drew ? 0 : quietFrames + 1;
-  schedule();
+  return drew;
 }
 
 function schedule(): void {

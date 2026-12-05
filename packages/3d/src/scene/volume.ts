@@ -57,36 +57,40 @@ export class VolumeData {
 
   /** The smallest and largest value. The first access walks through all values. */
   get valueRange(): DoubleRange {
-    if (!this.range && !(this.values instanceof Float32Array)) {
-      // Whole numbers are all finite: their extremes, then slope and intercept for the two alone, as both keep order.
-      let low = Infinity;
-      let high = -Infinity;
-      const values = this.values;
-      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- the iterator is several times slower over millions of values
-      for (let i = 0; i < values.length; i++) {
-        const value = values[i] as number;
-        low = value < low ? value : low;
-        high = value > high ? value : high;
-      }
-      // As `read`: slope and intercept apply to 16-bit values only.
-      const scaled = values instanceof Uint16Array;
-      const a = scaled ? low * this.slope + this.intercept : low;
-      const b = scaled ? high * this.slope + this.intercept : high;
-      this.range = Number.isFinite(low) ? new DoubleRange(Math.min(a, b), Math.max(a, b)) : new DoubleRange(0, 1);
-    }
-    if (!this.range) {
-      let low = Infinity;
-      let high = -Infinity;
-      for (let i = 0; i < this.values.length; i++) {
-        const value = this.read(i);
-        if (Number.isFinite(value)) {
-          low = Math.min(low, value);
-          high = Math.max(high, value);
-        }
-      }
-      this.range = Number.isFinite(low) ? new DoubleRange(low, high) : new DoubleRange(0, 1);
-    }
+    this.range ??= this.values instanceof Float32Array ? this.floatRange() : this.wholeRange();
     return this.range;
+  }
+
+  // Whole numbers are all finite: their extremes, then slope and intercept for the two alone, as both keep order.
+  private wholeRange(): DoubleRange {
+    let low = Infinity;
+    let high = -Infinity;
+    const values = this.values;
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- the iterator is several times slower over millions of values
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i] as number;
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+    }
+    // As `read`: slope and intercept apply to 16-bit values only.
+    const scaled = values instanceof Uint16Array;
+    const a = scaled ? low * this.slope + this.intercept : low;
+    const b = scaled ? high * this.slope + this.intercept : high;
+    return Number.isFinite(low) ? new DoubleRange(Math.min(a, b), Math.max(a, b)) : new DoubleRange(0, 1);
+  }
+
+  // Floats may hold NaN and infinities, which stay out.
+  private floatRange(): DoubleRange {
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = 0; i < this.values.length; i++) {
+      const value = this.read(i);
+      if (Number.isFinite(value)) {
+        low = Math.min(low, value);
+        high = Math.max(high, value);
+      }
+    }
+    return Number.isFinite(low) ? new DoubleRange(low, high) : new DoubleRange(0, 1);
   }
 
   /** @internal Whether the GPU stores 8 bits per value. */

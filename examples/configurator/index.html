@@ -19,14 +19,12 @@
       }
       /* Thin scrollbars in the colors of the page, not the light ones of the system. */
       * {
+        box-sizing: border-box;
         scrollbar-width: thin;
         scrollbar-color: var(--scroll) transparent;
       }
       *:hover {
         scrollbar-color: var(--scroll-hover) transparent;
-      }
-      * {
-        box-sizing: border-box;
       }
       body {
         margin: 0;

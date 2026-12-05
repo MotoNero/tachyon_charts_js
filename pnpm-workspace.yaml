@@ -10,3 +10,7 @@ auditConfig:
   ignoreGhsas:
     - GHSA-g3hv-75wg-m249 # minimatch in eslint: denial of service through glob patterns, ours are fixed
     - GHSA-fc5q-39xc-vjpf # picomatch in dependency-cruiser: no fixed version yet, patterns are ours
+    - GHSA-ghv9-86vm-4v8m # cross-spawn in eslint: fix 7.1.0 from 2026-11-28 is younger than the two weeks; commands are ours, not a user's
+    - GHSA-m6qr-m48x-3xhh # cross-spawn in eslint: as above, recheck 2026-12-12
+    - GHSA-w3gc-668g-rf8f # cross-spawn in eslint: as above, recheck 2026-12-12
+    - GHSA-c859-jr93-m5j4 # minimatch in api-extractor: no fixed 10.x, escape() is not used on input of users

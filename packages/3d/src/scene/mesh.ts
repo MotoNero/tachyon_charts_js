@@ -132,18 +132,7 @@ export class Mesh3D {
  * is finite, the triangles come back as they are, without a copy.
  */
 export function validIndices(positions: Float64Array | Float32Array, indices: Uint32Array): Uint32Array {
-  // Whether each corner is finite, once per corner instead of for every triangle around it.
-  let finite: Uint8Array | undefined;
-  for (let corner = 0; corner * 3 < positions.length; corner++) {
-    const at = corner * 3;
-    const ok =
-      Number.isFinite(positions[at]) && Number.isFinite(positions[at + 1]) && Number.isFinite(positions[at + 2]);
-    if (!ok) {
-      finite ??= new Uint8Array(positions.length / 3).fill(1, 0, corner);
-    } else if (finite) {
-      finite[corner] = 1;
-    }
-  }
+  let finite = finiteCorners(positions);
   const whole = indices.length - (indices.length % 3);
   const corners = positions.length / 3;
   if (!finite) {
@@ -156,6 +145,27 @@ export function validIndices(positions: Float64Array | Float32Array, indices: Ui
     }
     finite = new Uint8Array(corners).fill(1);
   }
+  return keepFinite(indices, finite, whole);
+}
+
+// Whether each corner is finite, once per corner instead of for every triangle around it; undefined when all are.
+function finiteCorners(positions: Float64Array | Float32Array): Uint8Array | undefined {
+  let finite: Uint8Array | undefined;
+  for (let corner = 0; corner * 3 < positions.length; corner++) {
+    const at = corner * 3;
+    const ok =
+      Number.isFinite(positions[at]) && Number.isFinite(positions[at + 1]) && Number.isFinite(positions[at + 2]);
+    if (!ok) {
+      finite ??= new Uint8Array(positions.length / 3).fill(1, 0, corner);
+    } else if (finite) {
+      finite[corner] = 1;
+    }
+  }
+  return finite;
+}
+
+// The triangles whose corners are all finite and lie in the positions.
+function keepFinite(indices: Uint32Array, finite: Uint8Array, whole: number): Uint32Array {
   const valid = new Uint32Array(whole);
   let count = 0;
   for (let i = 0; i + 2 < indices.length; i += 3) {
