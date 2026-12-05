@@ -127,7 +127,7 @@ async function eachBlock(
 // Columns of 64-bit integers become numbers once per block; the others stay as they are.
 function numbers(values: ArrayLike<number | bigint>): ArrayLike<number> {
   return values instanceof BigInt64Array || values instanceof BigUint64Array
-    ? Float64Array.from(values, (value) => Number(value))
+    ? Float64Array.from(values, Number)
     : (values as ArrayLike<number>);
 }
 
