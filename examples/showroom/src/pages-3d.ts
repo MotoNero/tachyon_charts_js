@@ -26,6 +26,8 @@ import {
   ClipPlane3D,
   CloudPages,
   CutCurveFeed,
+  CutMarkerModifier,
+  CutMarkerOverlay,
   Mesh3D,
   Pie3D,
   PointCloud3D,
@@ -286,11 +288,14 @@ function coupled3DPage(): Page {
   }
   const data = new HeatmapData(side, side);
   data.setValues(values);
+  const surface = new Surface3D(data, new DoubleRange(-1, 1), new DoubleRange(-1, 1));
+  // The profile below is the cut at y = 0, a plane that cuts nothing away: the markers of the 3D chart show on it.
+  const feed = new CutCurveFeed(new ClipPlane3D(new Point3D(0, 1, 0), 0, { hides: false }), surface);
   return {
     id: 'coupled-3d',
     name: 'Coupled with 2D',
     group: '3D',
-    hint: 'Below: wheel and drag zoom the box above, the crosshair shows in it | Above: drag to turn',
+    hint: 'Below: wheel and drag zoom the box above, the crosshair shows in it | Above: drag to turn | Click: marker, shown in both | Ctrl+click below: marker',
     configure: (c) => {
       scene3D(c, (s) =>
         s
@@ -298,7 +303,8 @@ function coupled3DPage(): Page {
           .xAxis(-1, 1, 'x')
           .yAxis(-1, 1, 'y')
           .zAxis(-1, 1, 'z')
-          .addSurface(new Surface3D(data, new DoubleRange(-1, 1), new DoubleRange(-1, 1)))
+          .addSurface(surface)
+          .addCut(feed)
           .group('coupled-3d'),
       );
     },
@@ -309,17 +315,14 @@ function coupled3DPage(): Page {
       if (theme) {
         below.setAttribute('theme', theme);
       }
-      const profile = new DataSource(side);
-      for (let i = 0; i < side; i++) {
-        const px = (2 * i) / (side - 1) - 1;
-        profile.append(px, 0.7 * Math.sin(px * 3));
-      }
       below.chart = new ChartBuilder()
         .title(t('Profile at y = 0'))
         .xAxis((a) => a.numeric('x').range(-1, 1))
         .yAxis((a) => a.numeric('z').range(-1, 1))
-        .addLine(profile, (line) => line.thickness(1.5))
+        .addLine(feed.data, (line) => line.thickness(1.5))
+        .addOverlay((chart) => CutMarkerOverlay.for(feed, chart))
         .group('coupled-3d')
+        .addModifier(() => new CutMarkerModifier(feed))
         .addModifier(() => new ZoomPanModifier())
         .addModifier(() => new CrosshairModifier());
       main?.after(below);
@@ -353,7 +356,7 @@ function cut3DPage(): Page {
     id: 'cut-3d',
     name: 'Cut as a 2D chart',
     group: '3D',
-    hint: 'Above: drag the orange outline to move the cut | Below: the cut as a line, wheel and drag zoom both',
+    hint: 'Above: drag the orange outline to move the cut | Below: the cut as a line, wheel and drag zoom both | Click: marker, shown in both | Ctrl+click below: marker',
     configure: (c) => {
       scene3D(c, (s) =>
         s
@@ -379,7 +382,9 @@ function cut3DPage(): Page {
         .xAxis((a) => a.numeric('x').range(-1, 1))
         .yAxis((a) => a.numeric('z').range(-1, 1))
         .addLine(feed.data, (line) => line.thickness(1.5))
+        .addOverlay((chart) => CutMarkerOverlay.for(feed, chart))
         .group('cut-3d')
+        .addModifier(() => new CutMarkerModifier(feed))
         .addModifier(() => new ZoomPanModifier())
         .addModifier(() => new CrosshairModifier());
       main?.after(below);

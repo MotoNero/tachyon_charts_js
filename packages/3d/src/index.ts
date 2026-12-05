@@ -21,6 +21,7 @@ export { AntennaPattern3D, type AntennaCut, type AntennaLobe, type AntennaPatter
 export { ClipPlane3D, type ClipPlane3DOptions, type CutCurve } from './scene/clip-plane';
 export { Shapes3D } from './scene/shapes';
 export { CutCurveFeed, type CutMarker, type CutScene } from './scene/cut-feed';
+export { CutMarkerModifier, CutMarkerOverlay } from './rendering/cut-markers';
 export { MeasuredMap3D, type MeasuredMap3DOptions } from './scene/measured-map';
 export { TransferFunction3D, type TransferPoint3D } from './scene/transfer';
 export {
