@@ -443,6 +443,7 @@ function drawingToolsPage(): Page {
         );
       })
         .addModifier(() => new ZoomPanModifier())
+        .addModifier(() => new RubberBandZoomModifier())
         .addModifier(() => new KeyboardNavigationModifier());
     },
   };
@@ -470,7 +471,7 @@ function candlesPage(): Page {
     id: 'candles',
     name: 'Candles',
     group: 'Business',
-    hint: 'Wheel: zoom | Drag: pan | Pointer: open, high, low, close and volume | Double click: all',
+    hint: 'Wheel: zoom | Drag: pan | Ctrl+drag: zoom into a rectangle | Pointer: open, high, low, close and volume | Double click: all',
     configure: (c) => {
       c.title(t('Share price, the last day trades live'))
         .xAxis((a) => a.dateTime('time'))
@@ -479,6 +480,7 @@ function candlesPage(): Page {
       candles(c, data, undefined, 'price');
       volume(c, data, 'volume')
         .addModifier(() => new ZoomPanModifier())
+        .addModifier(() => new RubberBandZoomModifier())
         .addModifier(() => new CrosshairModifier());
     },
     start: () => {
@@ -536,6 +538,7 @@ function candlesWithoutWeekendsPage(): Page {
         .yAxis((a) => a.numeric('price').title(t('Price')).autoRange());
       candles(c, data, undefined, 'price')
         .addModifier(() => new ZoomPanModifier())
+        .addModifier(() => new RubberBandZoomModifier())
         .addModifier(() => new CrosshairModifier());
     },
   };
@@ -563,7 +566,7 @@ function marketProfilePage(): Page {
     id: 'market-profile',
     name: 'Market profile',
     group: 'Business',
-    hint: 'Wheel: zoom | Drag: pan, the profile follows | Pointer on a bar: price and volume | Double click: all',
+    hint: 'Wheel: zoom | Drag: pan, the profile follows | Ctrl+drag: zoom into a rectangle | Pointer on a bar: price and volume | Double click: all',
     configure: (c) => {
       c.title(t('Volume per price level of the visible days'))
         .xAxis((a) => a.dateTime('time'))
@@ -578,6 +581,7 @@ function marketProfilePage(): Page {
         'price',
       )
         .addModifier(() => new ZoomPanModifier())
+        .addModifier(() => new RubberBandZoomModifier())
         .addModifier(() => new CrosshairModifier());
     },
   };

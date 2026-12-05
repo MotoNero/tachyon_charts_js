@@ -66,6 +66,10 @@
       "parameters": {}
     },
     {
+      "type": "rubberband",
+      "parameters": {}
+    },
+    {
       "type": "crosshair",
       "parameters": {}
     }

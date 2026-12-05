@@ -277,12 +277,12 @@ const german: Readonly<Record<string, string>> = {
   'Wheel: zoom | Drag: pan across the break | Pointer: values | Double click: all':
     'Rad: Zoom | Ziehen: über den Bruch verschieben | Zeiger: Werte | Doppelklick: alles',
   'Volume per price level of the visible days': 'Volumen je Kursstufe der sichtbaren Tage',
-  'Wheel: zoom | Drag: pan, the profile follows | Pointer on a bar: price and volume | Double click: all':
-    'Rad: Zoom | Ziehen: verschieben, das Profil folgt | Zeiger auf einem Balken: Kurs und Volumen | Doppelklick: alles',
+  'Wheel: zoom | Drag: pan, the profile follows | Ctrl+drag: zoom into a rectangle | Pointer on a bar: price and volume | Double click: all':
+    'Rad: Zoom | Ziehen: verschieben, das Profil folgt | Strg+Ziehen: in ein Rechteck zoomen | Zeiger auf einem Balken: Kurs und Volumen | Doppelklick: alles',
   'Share price, the last day trades live': 'Aktienkurs, der letzte Tag handelt live',
   Volume: 'Volumen',
-  'Wheel: zoom | Drag: pan | Pointer: open, high, low, close and volume | Double click: all':
-    'Rad: Zoom | Ziehen: verschieben | Zeiger: Eröffnung, Hoch, Tief, Schluss und Volumen | Doppelklick: alles',
+  'Wheel: zoom | Drag: pan | Ctrl+drag: zoom into a rectangle | Pointer: open, high, low, close and volume | Double click: all':
+    'Rad: Zoom | Ziehen: verschieben | Strg+Ziehen: in ein Rechteck zoomen | Zeiger: Eröffnung, Hoch, Tief, Schluss und Volumen | Doppelklick: alles',
   'Pointer: name, value and share | Click: pull a slice out, again: back':
     'Zeiger: Name, Wert und Anteil | Klick: Stück herausziehen, nochmals: zurück',
   Oscilloscope: 'Oszilloskop',
