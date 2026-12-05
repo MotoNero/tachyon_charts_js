@@ -223,7 +223,7 @@ export interface TileSourceOptions {
 }
 
 // @public
-export const version = "1.0.0";
+export const version = "1.1.0";
 
 // @public
 export const WorldMap: {

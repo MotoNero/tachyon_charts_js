@@ -14,7 +14,7 @@ export function provideTachyonCharts(name?: string): EnvironmentProviders;
 export const tachyonChartSchemas: SchemaMetadata[];
 
 // @public
-export const version = "1.0.0";
+export const version = "1.1.0";
 
 // (No @packageDocumentation comment for this package)
 

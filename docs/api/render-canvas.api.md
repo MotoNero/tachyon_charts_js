@@ -113,7 +113,7 @@ export function recordChartVideo(chart: ChartSurface, device: RenderDevice, opti
 export function startChartRecording(chart: ChartSurface, device: RenderDevice, options?: ChartVideoOptions): Promise<ChartRecording>;
 
 // @public
-export const version = "1.0.0";
+export const version = "1.1.0";
 
 // @public
 export function visiblePoints(chart: ChartSurface): CsvPoints[];

@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 
 /** The version of the package. */
-export const version = '1.0.0';
+export const version = '1.1.0';
 
 /**
  * Registers <tachyon-chart> when the application starts; put it into the providers of `bootstrapApplication`.

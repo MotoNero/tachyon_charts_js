@@ -1,6 +1,6 @@
 {
   "name": "@tachyon-charts/vue",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tachyon Charts: A Vue component around the <tachyon-chart> web component.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/MotoNero/tachyon_charts_js#readme",

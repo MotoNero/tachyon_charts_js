@@ -1,5 +1,5 @@
 /** Version of the package `@tachyon-charts/large-data`. */
-export const version = '1.0.0';
+export const version = '1.1.0';
 
 export {
   blobSource,

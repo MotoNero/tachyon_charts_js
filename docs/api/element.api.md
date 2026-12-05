@@ -110,7 +110,7 @@ export class TachyonChartElement extends HTMLElement {
 export function themeFromCss(element: Element, base?: ThemeDocument): ThemeDocument;
 
 // @public
-export const version = "1.0.0";
+export const version = "1.1.0";
 
 // @public
 export function watchPreferredTheme(listener: (theme: ThemeDocument) => void): () => void;

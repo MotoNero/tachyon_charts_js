@@ -962,7 +962,7 @@ export function syncHandleSource(handle: SyncAccessHandle): ByteSource;
 export const tilesPerSide = 1024;
 
 // @public
-export const version = "1.0.0";
+export const version = "1.1.0";
 
 // @public
 export abstract class WorkerColumn {
