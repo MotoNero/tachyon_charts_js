@@ -1,12 +1,27 @@
 // The example files of the showroom, written in the example worker: tens of millions of points for a file take seconds
 // of computing, which on the main thread would make the page sluggish while it writes.
 import { SeededRandom } from '@tachyon-charts/core';
-import { ColumnFileWriter, opfsFile, writableSink } from '@tachyon-charts/large-data';
+import {
+  ColumnFileWriter,
+  opfsFile,
+  syncHandleSink,
+  writableSink,
+  type ByteSink,
+  type SyncAccessHandle,
+} from '@tachyon-charts/large-data';
+
+// In a worker the file takes the bytes straight, without the queue of a stream: twice as fast for hundreds of MB.
+async function fileSink(handle: FileSystemFileHandle): Promise<ByteSink> {
+  const sync = handle as unknown as { createSyncAccessHandle?: () => Promise<SyncAccessHandle> };
+  return typeof sync.createSyncAccessHandle === 'function' && typeof document === 'undefined'
+    ? syncHandleSink(await sync.createSyncAccessHandle())
+    : writableSink(await handle.createWritable());
+}
 
 /** Writes the points of the example into a column file of the private files, reporting the share done. */
 export async function writePointsData(path: string, count: number, progress: (share: number) => void): Promise<void> {
   const handle = await opfsFile(path, true);
-  const writer = new ColumnFileWriter(writableSink(await handle.createWritable()), { type: 'float32', columns: 2 });
+  const writer = new ColumnFileWriter(await fileSink(handle), { type: 'float32', columns: 2 });
   const centers = [
     [2, 3, 0.6],
     [6, 7, 1.2],
@@ -46,7 +61,7 @@ export async function writePointsData(path: string, count: number, progress: (sh
 /** Writes the points of the example into a column file of the private files, reporting the share done. */
 export async function writeCloudData(path: string, count: number, progress: (share: number) => void): Promise<void> {
   const handle = await opfsFile(path, true);
-  const writer = new ColumnFileWriter(writableSink(await handle.createWritable()), { type: 'float32', columns: 3 });
+  const writer = new ColumnFileWriter(await fileSink(handle), { type: 'float32', columns: 3 });
   const chunk = new Float32Array(3 * (1 << 20));
   const part = 1 << 20;
   for (let first = 0; first < count; first += part) {

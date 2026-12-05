@@ -92,6 +92,7 @@ export function serveCloudPages(endpoint: ColumnEndpoint): void {
             },
           },
           {
+            bandPoints: bandPointsOfDevice(),
             onProgress: (share) => {
               if (share - reported >= 0.01 || share === 1) {
                 reported = share;
@@ -109,6 +110,12 @@ export function serveCloudPages(endpoint: ColumnEndpoint): void {
       }
     })();
   });
+}
+
+// With 8 GB or more, 64 Mi points (768 MB) sort at once: a cloud of 50 million needs one pass over its columns less.
+function bandPointsOfDevice(): number {
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+  return memory >= 8 ? 1 << 26 : 1 << 25;
 }
 
 /** The pages of a cloud on their way: the file once built, and how far the building has come. */

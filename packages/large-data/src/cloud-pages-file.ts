@@ -98,10 +98,11 @@ export async function cloudPagesFingerprint(
 }
 
 // Reads the three columns piece by piece and hands on each point with finite coordinates; false when stopped.
-async function eachPoint(
+// The columns block by block as numbers, so that each pass runs one tight loop per block instead of a call per point.
+async function eachBlock(
   file: ColumnFile,
   columns: readonly [number, number, number],
-  take: (x: number, y: number, z: number) => void,
+  take: (xs: ArrayLike<number>, ys: ArrayLike<number>, zs: ArrayLike<number>, length: number) => void,
   isStopped?: () => boolean,
 ): Promise<boolean> {
   for (let start = 0; start < file.rows;) {
@@ -110,27 +111,26 @@ async function eachPoint(
     }
     const read = (column: number, count: number): ArrayLike<number | bigint> | Promise<ArrayLike<number | bigint>> =>
       file.canReadSync ? file.readSync(column, start, count) : file.read(column, start, count);
-    const xs = await read(columns[0], readRows);
-    const ys = await read(columns[1], xs.length);
-    const zs = await read(columns[2], Math.min(xs.length, ys.length));
+    const xs = numbers(await read(columns[0], readRows));
+    const ys = numbers(await read(columns[1], xs.length));
+    const zs = numbers(await read(columns[2], Math.min(xs.length, ys.length)));
     const length = Math.min(xs.length, ys.length, zs.length);
-    for (let i = 0; i < length; i++) {
-      const x = Number(xs[i]);
-      const y = Number(ys[i]);
-      const z = Number(zs[i]);
-      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
-        take(x, y, z);
-      }
-    }
     if (length === 0) {
       break;
     }
+    take(xs, ys, zs, length);
     start += length;
   }
   return true;
 }
 
-// The cell of the code along the curve: every third bit of the code belongs to one direction.
+// Columns of 64-bit integers become numbers once per block; the others stay as they are.
+function numbers(values: ArrayLike<number | bigint>): ArrayLike<number> {
+  return values instanceof BigInt64Array || values instanceof BigUint64Array
+    ? Float64Array.from(values, (value) => Number(value))
+    : (values as ArrayLike<number>);
+}
+
 function decode(code: number): number {
   let cellX = 0;
   let cellY = 0;
@@ -159,27 +159,36 @@ async function boxOf(
   columns: readonly [number, number, number],
   isStopped: (() => boolean) | undefined,
 ): Promise<{ low: number[]; high: number[]; total: number } | undefined> {
-  const low = [Infinity, Infinity, Infinity];
-  const high = [-Infinity, -Infinity, -Infinity];
+  let [lowX, lowY, lowZ] = [Infinity, Infinity, Infinity];
+  let [highX, highY, highZ] = [-Infinity, -Infinity, -Infinity];
   let total = 0;
-  const finished = await eachPoint(
+  const finished = await eachBlock(
     file,
     columns,
-    (x, y, z) => {
-      low[0] = Math.min(low[0] as number, x);
-      low[1] = Math.min(low[1] as number, y);
-      low[2] = Math.min(low[2] as number, z);
-      high[0] = Math.max(high[0] as number, x);
-      high[1] = Math.max(high[1] as number, y);
-      high[2] = Math.max(high[2] as number, z);
-      total++;
+    (xs, ys, zs, length) => {
+      for (let i = 0; i < length; i++) {
+        const x = xs[i] as number;
+        const y = ys[i] as number;
+        const z = zs[i] as number;
+        if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+          lowX = Math.min(lowX, x);
+          lowY = Math.min(lowY, y);
+          lowZ = Math.min(lowZ, z);
+          highX = Math.max(highX, x);
+          highY = Math.max(highY, y);
+          highZ = Math.max(highZ, z);
+          total++;
+        }
+      }
     },
     isStopped,
   );
   if (!finished) {
     return undefined;
   }
-  return total === 0 ? { low: [0, 0, 0], high: [1, 1, 1], total } : { low, high, total };
+  return total === 0
+    ? { low: [0, 0, 0], high: [1, 1, 1], total }
+    : { low: [lowX, lowY, lowZ], high: [highX, highY, highZ], total };
 }
 
 // The pages as the nodes of an octree over the cells, in the order of the curve: a node with at most a page of
@@ -269,14 +278,9 @@ export async function buildCloudPages(
     const span = (high[i] as number) - (low[i] as number);
     return 1 / (span > 0 ? span : 1);
   });
-  const inside = new Float32Array(3);
-  const place = (x: number, y: number, z: number): number => {
-    const u = (x - (low[0] as number)) * (scale[0] as number);
-    const v = (y - (low[1] as number)) * (scale[1] as number);
-    const w = (z - (low[2] as number)) * (scale[2] as number);
-    inside[0] = u;
-    inside[1] = v;
-    inside[2] = w;
+  const [lowX, lowY, lowZ] = low as [number, number, number];
+  const [scaleX, scaleY, scaleZ] = scale as [number, number, number];
+  const cellOf = (u: number, v: number, w: number): number => {
     const cx = Math.min(Math.max(Math.trunc(u * side), 0), side - 1);
     const cy = Math.min(Math.max(Math.trunc(v * side), 0), side - 1);
     const cz = Math.min(Math.max(Math.trunc(w * side), 0), side - 1);
@@ -284,9 +288,16 @@ export async function buildCloudPages(
   };
   // How many points fall into each cell.
   const counts = new Uint32Array(cells);
-  await eachPoint(file, columns, (x, y, z) => {
-    const cell = place(x, y, z);
-    counts[cell] = (counts[cell] as number) + 1;
+  await eachBlock(file, columns, (xs, ys, zs, length) => {
+    for (let i = 0; i < length; i++) {
+      const x = xs[i] as number;
+      const y = ys[i] as number;
+      const z = zs[i] as number;
+      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+        const cell = cellOf((x - lowX) * scaleX, (y - lowY) * scaleY, (z - lowZ) * scaleZ);
+        counts[cell] = (counts[cell] as number) + 1;
+      }
+    }
   });
   onProgress?.(0.2);
   // The cells along the curve that passes them in order, with the points before each, and the pages: the nodes of an
@@ -311,15 +322,29 @@ export async function buildCloudPages(
     const bandEnd = (pageFirst[end - 1] as number) + (pageCount[end - 1] as number);
     const points = new Float32Array((bandEnd - bandStart) * 3);
     const cursor = starts.slice();
-    const done = await eachPoint(
+    const done = await eachBlock(
       file,
       columns,
-      (x, y, z) => {
-        const cell = place(x, y, z);
-        const at = cursor[cell] as number;
-        cursor[cell] = at + 1;
-        if (at >= bandStart && at < bandEnd) {
-          points.set(inside, (at - bandStart) * 3);
+      (xs, ys, zs, length) => {
+        for (let i = 0; i < length; i++) {
+          const x = xs[i] as number;
+          const y = ys[i] as number;
+          const z = zs[i] as number;
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+            continue;
+          }
+          const u = (x - lowX) * scaleX;
+          const v = (y - lowY) * scaleY;
+          const w = (z - lowZ) * scaleZ;
+          const cell = cellOf(u, v, w);
+          const at = cursor[cell] as number;
+          cursor[cell] = at + 1;
+          if (at >= bandStart && at < bandEnd) {
+            const o = (at - bandStart) * 3;
+            points[o] = u;
+            points[o + 1] = v;
+            points[o + 2] = w;
+          }
         }
       },
       isStopped,
