@@ -104,6 +104,7 @@
         color: var(--muted);
       }
       main {
+        position: relative;
         display: grid;
         grid-template-rows: 1fr 38%;
         min-width: 0;
@@ -122,6 +123,33 @@
       .views[hidden],
       tachyon-chart[hidden] {
         display: none;
+      }
+      .loading {
+        position: absolute;
+        inset: 0 0 38% 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: rgb(14 17 22 / 70%);
+        color: var(--muted);
+        z-index: 1;
+      }
+      .loading[hidden] {
+        display: none;
+      }
+      .loading .spinner {
+        width: 22px;
+        height: 22px;
+        border: 3px solid var(--line);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: turn 0.8s linear infinite;
+      }
+      @keyframes turn {
+        to {
+          transform: rotate(360deg);
+        }
       }
       .code {
         display: grid;
@@ -198,6 +226,9 @@
     <main>
       <tachyon-chart id="chart"></tachyon-chart>
       <div id="views" class="views" hidden></div>
+      <div id="loading" class="loading" role="status" aria-live="polite" hidden>
+        <span class="spinner"></span><span id="loading-text">Loading…</span>
+      </div>
       <section class="code">
         <div class="bar">
           <select id="language" aria-label="Language of the code">

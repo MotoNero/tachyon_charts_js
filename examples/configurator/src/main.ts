@@ -41,6 +41,8 @@ const editor = element('editor');
 const viewGrid = element('views');
 const codeView = element('code');
 const problemView = element('problem');
+const loadingView = element('loading');
+const loadingText = element('loading-text');
 const language = element('language') as HTMLSelectElement;
 (element('logo') as HTMLImageElement).src = logo;
 (element('icon') as HTMLLinkElement).href = icon;
@@ -300,8 +302,43 @@ function showEditor(): void {
 
 let shown = 0;
 
+// What takes longer than a moment shows a spinner over the chart: the packages of a module, the data, the first frame.
+let loadingTimer: number | undefined;
+
+function showLoading(text: string): void {
+  loadingText.textContent = text;
+  if (loadingView.hidden && loadingTimer === undefined) {
+    loadingTimer = window.setTimeout(() => {
+      loadingTimer = undefined;
+      loadingView.hidden = false;
+    }, 150);
+  }
+}
+
+function hideLoading(): void {
+  window.clearTimeout(loadingTimer);
+  loadingTimer = undefined;
+  loadingView.hidden = true;
+}
+
+// Resolves once every chart has drawn, or after a minute, so that a chart that never draws cannot keep the spinner.
+function firstFrames(charts: readonly TachyonChartElement[], before: number): Promise<void> {
+  const end = performance.now() + 60_000;
+  return new Promise((resolve) => {
+    const check = (): void => {
+      if (charts.every((each) => each.frameCount > before) || performance.now() > end) {
+        resolve();
+      } else {
+        requestAnimationFrame(check);
+      }
+    };
+    check();
+  });
+}
+
 function refresh(): void {
   const ticket = ++shown;
+  showLoading('Loading the packages…');
   catalog.load(spec).then(
     () => {
       if (ticket === shown) {
@@ -309,6 +346,7 @@ function refresh(): void {
       }
     },
     (error: unknown) => {
+      hideLoading();
       problemView.textContent = error instanceof Error ? error.message : String(error);
     },
   );
@@ -326,6 +364,7 @@ async function show(ticket: number): Promise<void> {
       stop();
     }
     const loading: (() => void)[] = [];
+    showLoading('Preparing the data…');
     const described = await applyChartSpecs(spec, catalog, loading, new ChartBuilder());
     if (ticket !== shown) {
       for (const stop of loading) {
@@ -335,6 +374,7 @@ async function show(ticket: number): Promise<void> {
     }
     running.push(...loading);
     const [first] = described.charts;
+    const framesBefore = chart.frameCount;
     if (described.charts.length === 1 && first) {
       chart.hidden = false;
       viewGrid.hidden = true;
@@ -353,7 +393,15 @@ async function show(ticket: number): Promise<void> {
         }),
       );
     }
+    showLoading('Drawing…');
+    await (viewGrid.hidden
+      ? firstFrames([chart], framesBefore)
+      : firstFrames([...viewGrid.children] as TachyonChartElement[], 0));
+    if (ticket === shown) {
+      hideLoading();
+    }
   } catch (error: unknown) {
+    hideLoading();
     problemView.textContent = problemText(error);
   }
 }
