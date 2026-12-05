@@ -84,7 +84,8 @@ export function colorScaleOf(scene: Scene3D): ColorScale3D | undefined {
   const map = scene.maps[0];
   const bars = scene.bars[0];
   const volume = scene.volumes[0];
-  const cloud = scene.clouds.find((each) => each.heightColors && each.pages);
+  // The height of a cloud from pages is known once its pages are.
+  const cloud = scene.clouds.find((each) => each.heightColors && each.pages?.isComplete);
   if (surface) {
     return scaleOf(surface.colormap, surface.colorRange ?? surface.data.valueRange, height);
   }
@@ -110,6 +111,15 @@ export function colorScaleOf(scene: Scene3D): ColorScale3D | undefined {
     return scaleOf(cloud.heightColors, new DoubleRange(cloud.pages.low[2], cloud.pages.high[2]), height);
   }
   return undefined;
+}
+
+// The clouds whose pages have arrived: their scale shows from then on.
+function completeClouds(scene: Scene3D): number {
+  let count = 0;
+  for (const cloud of scene.clouds) {
+    count += cloud.pages?.isComplete ? 1 : 0;
+  }
+  return count;
 }
 
 function scaleOf(
@@ -255,8 +265,9 @@ export class AxisLabels3D extends ChartOverlay {
       return;
     }
     // The first element whose colors stand for values shows their scale.
-    if (this.scaleStamp !== scene.version) {
-      this.scaleStamp = scene.version;
+    const stamp = scene.version + completeClouds(scene);
+    if (this.scaleStamp !== stamp) {
+      this.scaleStamp = stamp;
       this.scale = colorScaleOf(scene);
     }
     const scale = this.scale;
