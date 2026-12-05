@@ -349,7 +349,7 @@ export interface ThemeSpec {
 export const threeDModule: ChartModule;
 
 // @public
-export const version = "0.1.0-dev";
+export const version = "1.0.0";
 
 // @public
 export interface ViewCode {

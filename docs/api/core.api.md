@@ -3899,7 +3899,7 @@ export type ValueLabelPlace = 'above' | 'right' | 'center';
 export type Values = ArrayLike<number> & Iterable<number>;
 
 // @public
-export const version = "0.1.0-dev";
+export const version = "1.0.0";
 
 // @public
 export class VerticalLineAnnotation extends Annotation {

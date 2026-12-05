@@ -27,7 +27,7 @@ export interface TachyonChartProps {
 }
 
 // @public
-export const version = "0.1.0-dev";
+export const version = "1.0.0";
 
 // (No @packageDocumentation comment for this package)
 

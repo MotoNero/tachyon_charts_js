@@ -1,6 +1,6 @@
 {
   "name": "@tachyon-charts/node",
-  "version": "0.1.0-dev",
+  "version": "1.0.0",
   "description": "Tachyon Charts: charts as PNG and SVG files in Node.js, without a browser.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/MotoNero/tachyon_charts_js#readme",

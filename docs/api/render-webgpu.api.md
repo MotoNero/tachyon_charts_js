@@ -28,7 +28,7 @@ export function createWebGpuDevice(options?: WebGpuDeviceOptions): Promise<WebGp
 export function createWebGpuWorkerDevice(options?: WebGpuWorkerDeviceOptions): Promise<RemoteRenderDevice | undefined>;
 
 // @public
-export const version = "0.1.0-dev";
+export const version = "1.0.0";
 
 // @public
 export class WebGpuDevice implements RenderDevice {

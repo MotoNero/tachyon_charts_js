@@ -1,6 +1,6 @@
 {
   "name": "@tachyon-charts/render-canvas",
-  "version": "0.1.0-dev",
+  "version": "1.0.0",
   "description": "Tachyon Charts: Canvas 2D fallback and export.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/MotoNero/tachyon_charts_js#readme",

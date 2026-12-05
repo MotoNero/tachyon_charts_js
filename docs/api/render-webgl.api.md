@@ -25,7 +25,7 @@ export function createWebGl2Device(options?: WebGl2DeviceOptions): WebGl2Device 
 export function createWebGl2WorkerDevice(options?: WebGl2WorkerDeviceOptions): Promise<RemoteRenderDevice | undefined>;
 
 // @public
-export const version = "0.1.0-dev";
+export const version = "1.0.0";
 
 // @public
 export class WebGl2Device implements RenderDevice {

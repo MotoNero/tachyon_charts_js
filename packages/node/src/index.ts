@@ -17,7 +17,7 @@ import { SoftwareCanvas, SoftwareImageData } from './software-canvas';
 export { encodePng } from './png';
 
 /** The package version. */
-export const version = '0.1.0-dev';
+export const version = '1.0.0';
 
 const fonts = new URL('../fonts/', import.meta.url);
 

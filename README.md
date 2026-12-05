@@ -11,7 +11,7 @@ WebGPU, and falls back to WebGL 2 and Canvas 2D wherever it has to. Billions of 
 
 ![The showroom: chart types at the left, a line of a million points at the right](docs/images/showroom.png)
 
-> **Status:** before the first release. The packages will appear on npm as `@tachyon-charts/…`.
+> **Version 1.0** on npm as `@tachyon-charts/…` · [Live demo](https://motonero.github.io/tachyon_charts_js/) of the showroom and the configurator in your browser.
 
 ## Why Tachyon Charts
 
@@ -330,7 +330,7 @@ Every picture is a page of the showroom, drawn live in the browser. Click one to
 
 ## Use it in your app
 
-From the first release on, the packages come from npm:
+The packages come from npm:
 
 ```bash
 npm install @tachyon-charts/core @tachyon-charts/element

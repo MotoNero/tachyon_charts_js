@@ -1,6 +1,6 @@
 {
   "name": "@tachyon-charts/render-webgpu",
-  "version": "0.1.0-dev",
+  "version": "1.0.0",
   "description": "Tachyon Charts: WebGPU backend.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/MotoNero/tachyon_charts_js#readme",
