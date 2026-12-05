@@ -54,6 +54,8 @@ export async function writePointsData(path: string, count: number, progress: (sh
     }
     await writer.append(size * 2 === chunk.length ? chunk : chunk.subarray(0, size * 2));
     progress((first + size) / count);
+    // Synchronous writes never wait: a pause per part lets the worker answer the requests of other pages meanwhile.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
   await writer.close();
 }
@@ -78,6 +80,8 @@ export async function writeCloudData(path: string, count: number, progress: (sha
     }
     await writer.append(size * 3 === chunk.length ? chunk : chunk.subarray(0, size * 3));
     progress((first + size) / count);
+    // Synchronous writes never wait: a pause per part lets the worker answer the requests of other pages meanwhile.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
   await writer.close();
 }
