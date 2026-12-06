@@ -281,8 +281,12 @@ export class BarSeries extends ChartSeries {
   }
 
   private position(index: number): number {
+    if (!this.places) {
+      return index;
+    }
     // Positions of their own count from the origin of a time axis like the axis does.
-    return this.places ? (this.places[index] as number) - originOf(this.horizontal ? this.yAxis : this.xAxis) : index;
+    const axis = this.horizontal ? this.yAxis : this.xAxis;
+    return (this.places[index] as number) - originOf(axis);
   }
 
   private step(): number {

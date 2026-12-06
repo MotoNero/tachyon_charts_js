@@ -1,6 +1,6 @@
 {
   "name": "@tachyon-charts/large-data",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Tachyon Charts: Column files, pyramids, OPFS, HTTP range requests and workers.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/MotoNero/tachyon_charts_js#readme",

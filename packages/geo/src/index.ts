@@ -1,5 +1,5 @@
 /** Version of the package `@tachyon-charts/geo`. */
-export const version = '1.1.0';
+export const version = '1.1.1';
 
 export { GeoProjection, type GeoBounds, type GeoPlace, type GeoPoint } from './projection';
 export {

@@ -1,5 +1,5 @@
 /** Version of the package `@tachyon-charts/3d`. */
-export const version = '1.1.0';
+export const version = '1.1.1';
 
 export { Chart3DBuilder, scene3D } from './chart3d-builder';
 export { Orbit3DModifier } from './rendering/orbit-modifier';

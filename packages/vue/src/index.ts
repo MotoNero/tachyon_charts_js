@@ -4,7 +4,7 @@ import { defineTachyonChart, type ChartContent, type TachyonChartElement } from 
 import { defineComponent, h, markRaw, onMounted, ref, watch, type PropType } from 'vue';
 
 /** The version of the package. */
-export const version = '1.1.0';
+export const version = '1.1.1';
 
 /**
  * A chart in Vue: renders <tachyon-chart>, hands it the chart and emits `ready`, `tooltip` (the point under the

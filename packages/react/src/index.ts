@@ -13,7 +13,7 @@ import {
 } from 'react';
 
 /** The version of the package. */
-export const version = '1.1.0';
+export const version = '1.1.1';
 
 /** The props of {@link TachyonChart}. */
 export interface TachyonChartProps {

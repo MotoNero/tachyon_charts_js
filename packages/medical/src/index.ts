@@ -1,5 +1,5 @@
 /** Version of the package `@tachyon-charts/medical`. */
-export const version = '1.1.0';
+export const version = '1.1.1';
 
 export { CtWindowPresets, MedicalVolume, MedicalWindow, PatientOrientation, type ImageSpacing } from './medical-image';
 export { MedicalImageDisplay, type MedicalImageProbe, type MedicalOrientationMarks } from './image-display';
