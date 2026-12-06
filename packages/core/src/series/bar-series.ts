@@ -9,6 +9,7 @@ import { ChartSeries, type SeriesFrame } from '../pipeline/chart-series';
 import { valueLabelLimit, type ValueLabel } from '../pipeline/value-label';
 import { Mesh, SolidFill, type SeriesFill } from './ribbon-series';
 import { axisCell, csvTable, isVisibleOn, type CsvTable } from '../pipeline/csv-table';
+import { originOf } from './line-series';
 
 const f = Math.fround;
 const cornerSegments = 6;
@@ -280,7 +281,8 @@ export class BarSeries extends ChartSeries {
   }
 
   private position(index: number): number {
-    return this.places ? (this.places[index] as number) : index;
+    // Positions of their own count from the origin of a time axis like the axis does.
+    return this.places ? (this.places[index] as number) - originOf(this.horizontal ? this.yAxis : this.xAxis) : index;
   }
 
   private step(): number {

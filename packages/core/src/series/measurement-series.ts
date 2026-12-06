@@ -9,7 +9,7 @@ import type { ValueLabel } from '../pipeline/value-label';
 import type { CommandList, MarkerStyle } from '../render/commands';
 import type { RenderDevice } from '../render/device';
 import { packRgba8, type Rgba8 } from '../render/types';
-import { originOf } from './line-series';
+import { fromOrigin, originOf } from './line-series';
 import { Mesh } from './ribbon-series';
 import { VertexBuffer } from './vertices';
 import { pointTable, type CsvTable } from '../pipeline/csv-table';
@@ -225,7 +225,7 @@ export class StemSeries extends MarkSeries {
       return undefined;
     }
     if (axis === 'x') {
-      return metadata.xRange;
+      return fromOrigin(metadata.xRange, originOf(this.xAxis));
     }
     return metadata.yRange.isEmpty ? metadata.yRange : metadata.yRange.union(new DoubleRange(this.base, this.base));
   }
@@ -233,11 +233,12 @@ export class StemSeries extends MarkSeries {
   /** {@inheritDoc MarkSeries.build} */
   protected build(frame: SeriesFrame): void {
     const snapshot = this.source.snapshot();
+    const origin = originOf(this.xAxis);
     const half = f((this.thickness * frame.dpiScale) / 2);
     const radius = f((this.head * frame.dpiScale) / 2);
     const start = f(frame.y.toPixel(this.base));
     for (let i = 0; i < snapshot.count; i++) {
-      const x = roundEven(f(frame.x.toPixel(snapshot.x[i] as number)));
+      const x = roundEven(f(frame.x.toPixel((snapshot.x[i] as number) - origin)));
       const y = f(frame.y.toPixel(snapshot.y[i] as number));
       if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(start)) {
         this.addRectangle(f(x - half), Math.min(start, y), f(x + half), Math.max(start, y));
@@ -311,7 +312,9 @@ export class ErrorBarSeries extends MarkSeries {
   /** {@inheritDoc ChartSeries.dataRange} */
   override dataRange(axis: 'x' | 'y'): DoubleRange | undefined {
     if (axis === 'x') {
-      return this.source.metadata.count === 0 ? undefined : this.source.metadata.xRange;
+      return this.source.metadata.count === 0
+        ? undefined
+        : fromOrigin(this.source.metadata.xRange, originOf(this.xAxis));
     }
     const snapshot = this.source.snapshot();
     const count = Math.min(snapshot.count, this.lowerErrors.length, this.upperErrors.length);
@@ -330,13 +333,14 @@ export class ErrorBarSeries extends MarkSeries {
   /** {@inheritDoc MarkSeries.build} */
   protected build(frame: SeriesFrame): void {
     const snapshot = this.source.snapshot();
+    const origin = originOf(this.xAxis);
     const half = f((this.thickness * frame.dpiScale) / 2);
     const capHalf = f((this.cap * frame.dpiScale) / 2);
     const radius = f((this.point * frame.dpiScale) / 2);
     const count = Math.min(snapshot.count, this.lowerErrors.length, this.upperErrors.length);
     for (let i = 0; i < count; i++) {
       const value = snapshot.y[i] as number;
-      const x = roundEven(f(frame.x.toPixel(snapshot.x[i] as number)));
+      const x = roundEven(f(frame.x.toPixel((snapshot.x[i] as number) - origin)));
       const y = f(frame.y.toPixel(value));
       const low = f(frame.y.toPixel(value - (this.lowerErrors[i] as number)));
       const high = f(frame.y.toPixel(value + (this.upperErrors[i] as number)));

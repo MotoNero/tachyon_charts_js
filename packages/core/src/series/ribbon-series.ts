@@ -15,7 +15,7 @@ import {
   type HitTestMode,
   type SelectionArea,
 } from '../hit-testing/hit-test';
-import { originOf } from './line-series';
+import { fromOrigin, originOf } from './line-series';
 import { csvTable, pointTable, type CsvTable } from '../pipeline/csv-table';
 
 const f = Math.fround;
@@ -214,7 +214,7 @@ export abstract class RibbonSeries extends ChartSeries {
     }
     this.mesh.clear();
     this.build(frame, (x, lower, upper, fill, smoothsTop) => {
-      this.addRibbon(frame, x, lower, upper, fill, smoothsTop);
+      this.addRibbon(frame, originOf(this.xAxis), x, lower, upper, fill, smoothsTop);
     });
     this.builtVersion = version;
     this.builtFrame = frame;
@@ -229,6 +229,7 @@ export abstract class RibbonSeries extends ChartSeries {
 
   private addRibbon(
     frame: SeriesFrame,
+    origin: number,
     x: ArrayLike<number>,
     lower: ArrayLike<number>,
     upper: ArrayLike<number>,
@@ -247,7 +248,11 @@ export abstract class RibbonSeries extends ChartSeries {
         high = extreme(high, upper[j] as number, low);
       }
       // On whole pixels: an edge through pixel centers would fall differently in each renderer.
-      const column: Column = { pixel: roundHalfEven(f(frame.x.toPixel(x[i] as number))), lower: low, upper: high };
+      const column: Column = {
+        pixel: roundHalfEven(f(frame.x.toPixel((x[i] as number) - origin))),
+        lower: low,
+        upper: high,
+      };
       if (Number.isNaN(low) || Number.isNaN(high) || !Number.isFinite(column.pixel)) {
         previous = undefined;
         continue;
@@ -377,7 +382,7 @@ export class AreaSeries extends RibbonSeries {
       return undefined;
     }
     if (axis === 'x') {
-      return metadata.xRange;
+      return fromOrigin(metadata.xRange, originOf(this.xAxis));
     }
     if (this.yCache?.metadata !== metadata || this.yCache.base !== this.base) {
       const range = metadata.yRange.isEmpty
@@ -500,7 +505,7 @@ export class StackedAreaSeries extends RibbonSeries {
   override dataRange(axis: 'x' | 'y'): DoubleRange | undefined {
     const first = this.layers[0] as PointSource;
     if (axis === 'x') {
-      return first.metadata.count > 0 ? first.metadata.xRange : undefined;
+      return first.metadata.count > 0 ? fromOrigin(first.metadata.xRange, originOf(this.xAxis)) : undefined;
     }
     this.readEdges();
     return this.yRange;
@@ -635,7 +640,7 @@ export class BandSeries extends RibbonSeries {
       return undefined;
     }
     if (axis === 'x') {
-      return one.xRange;
+      return fromOrigin(one.xRange, originOf(this.xAxis));
     }
     if (this.yCache?.first !== one || this.yCache.second !== two) {
       this.yCache = { first: one, second: two, range: one.yRange.union(two.yRange) };

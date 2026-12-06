@@ -7,6 +7,7 @@ import { DipRect } from '../layout/chart-layout';
 import type { Rgba8 } from '../render/types';
 import type { TextFont } from '../text/engine';
 import { ChartOverlay, type OverlayCanvas } from './chart-overlay';
+import { originOf } from '../series/line-series';
 
 const f = Math.fround;
 const platePadding = 4;
@@ -341,6 +342,11 @@ function sameRect(a: DipRect, b: DipRect): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+// The place of a value on an axis; on a time axis the value is a time, and the axis counts from its origin.
+function placeOf(canvas: OverlayCanvas, axis: Axis, value: number): number | undefined {
+  return canvas.positionOf(axis, value - originOf(axis));
+}
+
 /** Something marked on a chart at places of its data or of the plot. */
 export abstract class Annotation extends ChartOverlay {
   /** Called while an edit changes the annotation. */
@@ -488,8 +494,8 @@ export abstract class Annotation extends ChartOverlay {
 
   /** A place of the data in device-independent units of the chart. */
   protected toChart(canvas: OverlayCanvas, x: number, y: number): Point {
-    const alongX = this.xAxis ? (canvas.positionOf(this.xAxis, x) ?? x) : x;
-    const alongY = this.yAxis ? (canvas.positionOf(this.yAxis, y) ?? y) : y;
+    const alongX = this.xAxis ? (placeOf(canvas, this.xAxis, x) ?? x) : x;
+    const alongY = this.yAxis ? (placeOf(canvas, this.yAxis, y) ?? y) : y;
     // With the X axis down, X goes up and down on the screen and Y across.
     return this.isTurned ? { x: f(alongY), y: f(alongX) } : { x: f(alongX), y: f(alongY) };
   }
@@ -502,7 +508,7 @@ export abstract class Annotation extends ChartOverlay {
   /** Draws a line across the plot at a value of an axis, with its label. */
   protected drawAcross(canvas: OverlayCanvas, axis: Axis, value: number, label: string | undefined): void {
     const plot = canvas.layout.plotArea;
-    const at = canvas.positionOf(axis, value);
+    const at = placeOf(canvas, axis, value);
     if (at === undefined) {
       return;
     }
@@ -859,8 +865,8 @@ export class BandAnnotation extends Annotation {
   draw(canvas: OverlayCanvas): void {
     const plot = canvas.layout.plotArea;
     const axis = this.axis;
-    const first = canvas.positionOf(axis, this.range[0]);
-    const second = canvas.positionOf(axis, this.range[1]);
+    const first = placeOf(canvas, axis, this.range[0]);
+    const second = placeOf(canvas, axis, this.range[1]);
     if (first === undefined || second === undefined) {
       return;
     }

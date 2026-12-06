@@ -34,6 +34,11 @@ export function originOf(axis: Axis): number {
   return axis instanceof DateTimeAxis ? Number(axis.origin) : 0;
 }
 
+/** A range of data values moved so that it counts from an origin like the range of its axis. */
+export function fromOrigin(range: DoubleRange, origin: number): DoubleRange {
+  return range.isEmpty || origin === 0 ? range : new DoubleRange(range.min - origin, range.max - origin);
+}
+
 /** The ranges of a source along its axes, relative to the origin of a time axis; kept until the source changes. */
 export class DataRanges {
   private metadataSeen: unknown;
