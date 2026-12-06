@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script src="../isolation.js"></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tachyon Charts – Configurator</title>
+    <link id="icon" rel="icon" />
+    <style>:root{--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;--bg:#0e1116;--panel:#151a22;--line:#252c38;--text:#c8d0dc;--muted:#7d8899;--accent:#50aaf0;--scroll:#2e3644;--scroll-hover:#46536a}*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}:hover{scrollbar-color:var(--scroll-hover) transparent}body{background:var(--bg);height:100vh;color:var(--text);grid-template:56px 1fr/230px 1fr 340px;margin:0;font:13px/1.4 system-ui,sans-serif;display:grid}header{background:var(--panel);border-bottom:1px solid var(--line);grid-column:1/4;align-items:center;gap:12px;padding:0 16px;display:flex}header img{height:28px}header .spacer{flex:1}button,select,input,textarea{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px 6px}button{cursor:pointer}button:hover{border-color:var(--accent)}nav,aside{background:var(--panel);padding:8px;overflow:auto}nav{border-right:1px solid var(--line)}aside{border-left:1px solid var(--line)}nav h2,aside h2{text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:12px 4px 4px;font-size:11px}nav a{color:var(--text);border-radius:4px;padding:3px 6px;text-decoration:none;display:block}nav a:hover,nav a[aria-current=page]{background:var(--line)}nav a.later{color:var(--muted)}main{grid-template-rows:1fr 38%;min-width:0;min-height:0;display:grid;position:relative}tachyon-chart{min-height:0;display:block}.views{grid-auto-rows:1fr;gap:4px;min-height:0;display:grid}.views[hidden],tachyon-chart[hidden]{display:none}.loading{color:var(--muted);z-index:1;background:#0e1116b3;justify-content:center;align-items:center;gap:12px;display:flex;position:absolute;inset:0 0 38%}.loading[hidden]{display:none}.loading .spinner{border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;width:22px;height:22px;animation:.8s linear infinite turn}@keyframes turn{to{transform:rotate(360deg)}}.code{border-top:1px solid var(--line);grid-template-rows:auto 1fr;min-height:0;display:grid}.code .bar{background:var(--panel);align-items:center;gap:6px;padding:6px 8px;display:flex}.code .bar .problem{color:#f08060}pre{margin:0;padding:8px 12px;font:12px/1.45 ui-monospace,monospace;overflow:auto}label.row{grid-template-columns:120px 1fr;align-items:center;gap:6px;margin:4px;display:grid}label.row>select,label.row>input{width:100%;min-width:0}label.row input[type=checkbox]{justify-self:start;width:auto}.series{border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:4px}.series .head{align-items:center;gap:6px;margin:4px;display:flex}.series .head strong{flex:1}.hint{color:var(--muted);margin:4px}</style>
+    <script type="module" crossorigin src="./assets/index-t8NtmcgH.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/types-EhT36u8B.js">
+    <link rel="modulepreload" crossorigin href="./assets/device-BArMFr82.js">
+    <link rel="modulepreload" crossorigin href="./assets/axis-_rywoZdh.js">
+    <link rel="modulepreload" crossorigin href="./assets/date-time-axis-Gbl7jBxO.js">
+    <link rel="modulepreload" crossorigin href="./assets/pixel-line-50F936OI.js">
+    <link rel="modulepreload" crossorigin href="./assets/chart-series-DyqcMtzT.js">
+    <link rel="modulepreload" crossorigin href="./assets/chart-overlay-DixUQN9Y.js">
+    <link rel="modulepreload" crossorigin href="./assets/seeded-random-DidSICfC.js">
+    <link rel="modulepreload" crossorigin href="./assets/device-BgBWOuVx.js">
+    <link rel="modulepreload" crossorigin href="./assets/raster-series-3sFyZSbk.js">
+    <link rel="modulepreload" crossorigin href="./assets/annotations-WwZGnrY6.js">
+    <link rel="modulepreload" crossorigin href="./assets/remote-device-Dl8CQU2m.js">
+  </head>
+  <body>
+    <header>
+      <img id="logo" alt="Tachyon Charts" />
+      <strong>Configurator</strong>
+      <span class="spacer"></span>
+      <button id="new">New</button>
+      <button id="open">Open…</button>
+      <button id="save">Save</button>
+      <input id="file" type="file" accept=".json" aria-label="Open a description" hidden />
+    </header>
+    <nav id="templates"></nav>
+    <main>
+      <tachyon-chart id="chart"></tachyon-chart>
+      <div id="views" class="views" hidden></div>
+      <output id="loading" class="loading" aria-live="polite" hidden>
+        <span class="spinner"></span><span id="loading-text">Loading…</span>
+      </output>
+      <section class="code">
+        <div class="bar">
+          <select id="language" aria-label="Language of the code">
+            <option value="typescript">TypeScript</option>
+            <option value="javascript">JavaScript</option>
+          </select>
+          <button id="copy">Copy</button>
+          <span id="problem" class="problem"></span>
+        </div>
+        <pre id="code"></pre>
+      </section>
+    </main>
+    <aside id="editor"></aside>
+  </body>
+</html>

@@ -1,0 +1,1 @@
+var e=class extends Error{constructor(e=`The render device was lost.`){super(e),this.name=`DeviceLostError`}};export{e as t};
